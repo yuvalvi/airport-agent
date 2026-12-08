@@ -1,24 +1,77 @@
 # Airport Investment Intelligence Agent
 
-A chat agent that helps analysts find US airports where a renovation adding flight and passenger capacity is most likely to pay off. Public BTS and FAA data feed a deterministic scoring engine; the language model only chooses which tool to call and explains the numbers those tools return.
+A chat agent that helps analysts find US airports where a renovation adding flight and passenger capacity is most likely to pay off. Public BTS, OurAirports and Census data feed a **deterministic scoring engine**; the language model only chooses which tool to call and explains the numbers those tools return. Every answer states its data period, assumptions and confidence.
 
-Work in progress. The build plan is in [docs/brief.html](docs/brief.html).
+It answers questions such as:
 
-## Run it
+- Which airports in New England are strong candidates for terminal expansion?
+- Compare LA and Santa Ana airport congestion levels.
+- What is the percentage of long-haul flights out of Anchorage airport?
+- What is the unmet flight demand at SFO, and why?
 
-Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you).
+…and follow-ups such as "re-rank with growth weighted more" or "what about passenger flights only?".
+
+## Quick start (Windows PowerShell, macOS or Linux)
+
+Requires [uv](https://docs.astral.sh/uv/), which installs Python 3.12 for you.
 
 ```powershell
 uv sync
-Copy-Item .env.example .env
+Copy-Item .env.example .env          # macOS/Linux: cp .env.example .env
+uv run python -m etl.download        # public data, about 500 MB; BTS is slow, allow 15-30 min
+uv run python -m etl.build_db        # builds data/airports.duckdb
+uv run streamlit run app.py          # opens the chat at http://localhost:8501
 ```
 
-Then choose the chat model in `.env`:
+### Choose the model (in `.env`)
 
 | `LLM_PROVIDER` | Cost | What you need |
 |---|---|---|
 | `gemini` (default) | Free tier | A free key from [Google AI Studio](https://aistudio.google.com/apikey) in `GEMINI_API_KEY` |
 | `claude` | Paid | `ANTHROPIC_API_KEY`, and `uv sync --extra claude` |
-| `none` | Free | Nothing. Questions are routed to the scoring tools by keywords; answers are less conversational but every number is the same. |
+| `none` | Free | Nothing. Questions are routed to the tools by keyword rules; less conversational, same numbers. |
 
-No keys are stored in this repository. All data sources (BTS, FAA, OurAirports, Census, OpenSky) work without a key.
+If the model is unavailable (no key, quota used up, network), the app answers in keyword mode and says so, so it never dead-ends. No keys are stored in this repository, and every data source works without one.
+
+## How it works
+
+```
+Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB ──► scoring/ (KPIs + score) ──► agent/tools.py ◄──► LLM ◄──► app.py (chat)
+                                                                                          ▲
+                                                         FAA NAS Status (live) ───────────┘
+```
+
+| Layer | Files | What it does |
+|---|---|---|
+| Data | `etl/` | Downloads BTS T-100 Segment (5 years), BTS On-Time Performance (12 months), OurAirports, Census county population; builds `data/airports.duckdb` |
+| Scoring | `scoring/`, `weights.yaml` | Five KPIs → peer-group percentiles → weighted Investment Opportunity Score (0-100), feasibility penalties, confidence, sensitivity check |
+| Tools | `agent/tools.py`, `agent/live.py` | 8 functions the model can call; each returns data + sources + data period + caveats |
+| Agent | `agent/loop.py`, `agent/prompts.py`, `agent/router.py` | Tool-calling loop (Gemini or Claude) with conversation memory; keyword router fallback |
+| UI | `app.py` | Chat, evidence panel for the last answer, weight-slider leaderboard, voice input |
+
+### Investment Opportunity Score
+
+| KPI | Measure | Weight |
+|---|---|---|
+| Demand growth | 3-year CAGR of departing passengers | 25 |
+| Congestion | Taxi-out, % departures 15+ min late, cancellation rate, airline ops per runway | 25 |
+| Capacity utilization | Load factor (passengers ÷ seats) | 20 |
+| Scale | log of annual departing passengers (compared nationally) | 15 |
+| Catchment growth | Population change within 60 miles since 2020 | 15 |
+
+Each KPI becomes a percentile within the airport's FAA hub-size peer group (scale is national), weights are applied, and hand-curated feasibility penalties (e.g. SNA's curfew and passenger cap) are subtracted. Weights are editable in `weights.yaml`, in the app's leaderboard, or by asking the agent.
+
+## Tests
+
+```powershell
+uv run pytest                                          # unit + integration tests
+uv run python -m tests.eval_questions --provider none  # the exam questions end to end
+```
+
+## Data sources
+
+- BTS T-100 Segment, all carriers: [transtats.bts.gov](https://www.transtats.bts.gov/Tables.asp?QO_VQ=EEE)
+- BTS Reporting Carrier On-Time Performance: [transtats.bts.gov](https://www.transtats.bts.gov/PREZIP/)
+- OurAirports: [ourairports.com/data](https://ourairports.com/data/)
+- US Census county population estimates and gazetteer: [census.gov](https://www.census.gov/programs-surveys/popest.html)
+- FAA NAS Status (live): [nasstatus.faa.gov](https://nasstatus.faa.gov/)
