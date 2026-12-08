@@ -12,5 +12,8 @@ wheels/
 # Secrets: real keys stay local, .env.example is the template
 .env
 
+# Local editor/agent settings
+.claude/
+
 # Downloaded datasets and the DuckDB file (rebuilt by etl/)
 data/
