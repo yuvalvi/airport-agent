@@ -122,7 +122,7 @@ footer{font-size:14px;color:var(--mut)}
 <h1>Airport investment agent: what to build in 24 hours</h1>
 </div>
 <div>
-<p class="lede">A chat agent that ranks US airports as renovation bets. <b>Public BTS and FAA data feed a deterministic scoring engine</b>; Claude only picks tools, reads their numbers and explains them, always with assumptions, sources and a confidence level.</p>
+<p class="lede">A chat agent that ranks US airports as renovation bets. <b>Public BTS and FAA data feed a deterministic scoring engine</b>; the language model (Gemini, free tier) only picks tools, reads their numbers and explains them, always with assumptions, sources and a confidence level.</p>
 <div class="facts">
 <div><b>24 h</b><span>time box</span></div>
 <div><b>6 sources</b><span>all free, no paid API</span></div>
@@ -133,7 +133,7 @@ footer{font-size:14px;color:var(--mut)}
 </div>
 
 <figure class="dia" aria-labelledby="cap1">
-<svg viewBox="0 0 1350 380" role="img" aria-label="Data flows from public aviation sources through ETL into DuckDB, then a deterministic scoring engine, which the Claude agent calls as tools to answer questions in a chat UI; live FAA and OpenSky calls go straight to the tools.">
+<svg viewBox="0 0 1350 380" role="img" aria-label="Data flows from public aviation sources through ETL into DuckDB, then a deterministic scoring engine, which the LLM agent calls as tools to answer questions in a chat UI; live FAA and OpenSky calls go straight to the tools.">
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <g font-family="Inter,sans-serif" fill="currentColor">
 <rect x="10" y="30" width="190" height="220" rx="8" fill="none" stroke="currentColor"/>
@@ -165,7 +165,7 @@ footer{font-size:14px;color:var(--mut)}
 <rect x="960" y="50" width="160" height="180" rx="8" fill="none" stroke="currentColor"/>
 <text x="1040" y="80" font-size="15" font-weight="700" text-anchor="middle">Agent</text>
 <rect x="976" y="94" width="128" height="50" rx="6" fill="none" stroke="currentColor"/>
-<text x="1040" y="124" font-size="13" text-anchor="middle">Claude (LLM)</text>
+<text x="1040" y="124" font-size="13" text-anchor="middle">Gemini (LLM)</text>
 <rect x="976" y="160" width="128" height="50" rx="6" fill="none" stroke="currentColor"/>
 <text x="1040" y="190" font-size="13" text-anchor="middle">tool layer</text>
 <line x1="1040" y1="144" x2="1040" y2="160" stroke="currentColor" marker-end="url(#ar)" marker-start="url(#ar)"/>
@@ -193,7 +193,7 @@ footer{font-size:14px;color:var(--mut)}
 <text x="600" y="310" font-size="12" text-anchor="middle">live calls at question time (status, recent flights)</text>
 </g>
 </svg>
-<figcaption id="cap1">Every number the analyst sees is computed by the pink box, not by the model. Claude decides which tool to call and turns the result into an explanation.</figcaption>
+<figcaption id="cap1">Every number the analyst sees is computed by the pink box, not by the model. The model decides which tool to call and turns the result into an explanation.</figcaption>
 </figure>
 </div>
 </header>
@@ -329,7 +329,7 @@ BOS leads on congestion and load factor but has little land to grow, so I applie
 <div><b>Python 3.12 + uv</b><span>One language for ETL, scoring and agent.</span></div>
 <div><b>DuckDB + Parquet</b><span>Fast SQL over BTS CSVs, a single file, no server.</span></div>
 <div><b>pandas</b><span>KPI and percentile maths in the scoring module.</span></div>
-<div><b>Anthropic SDK, tool use</b><span>Claude Sonnet 5.5 (<code>claude-sonnet-5-5</code>) runs the agent loop.</span></div>
+<div><b>google-genai, function calling</b><span>Gemini free tier runs the agent loop. <code>LLM_PROVIDER</code> in .env swaps to Claude (paid) or <code>none</code> (keyword routing, no AI).</span></div>
 <div><b>Streamlit</b><span><code>st.chat_input</code> + <code>st.chat_message</code> give a chat UI in under 100 lines.</span></div>
 <div><b>Voice (bonus)</b><span><code>st.audio_input</code> → local faster-whisper for speech to text.</span></div>
 <div><b>httpx</b><span>Live calls to FAA NAS Status and OpenSky, cached 5 min.</span></div>
@@ -355,7 +355,7 @@ BOS leads on congestion and load factor but has little land to grow, so I applie
 │   ├── tools.py         tool functions + JSON schemas
 │   ├── live.py          FAA NAS Status, OpenSky
 │   ├── prompts.py       system prompt
-│   └── loop.py          Claude tool-use loop
+│   └── loop.py          LLM tool loop, provider set in .env
 ├── app.py               Streamlit chat UI
 └── tests/
     ├── test_scoring.py
@@ -387,9 +387,9 @@ BOS leads on congestion and load factor but has little land to grow, so I applie
 <p class="note">Close and reopen PowerShell after installing so the new commands are on PATH. Then set your identity: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email you@example.com</code>, and run <code>gh auth login</code>.</p>
 <h3 style="margin-top:18px">Accounts and keys</h3>
 <ul class="plain">
-<li><b>Anthropic API key</b> (console.anthropic.com), with a few dollars of credit. Required.</li>
+<li><b>Gemini API key</b> (aistudio.google.com/apikey). Free tier, no card. Required for chat; <code>LLM_PROVIDER=none</code> runs without it.</li>
 <li><b>GitHub account</b> to host the repo. Required.</li>
-<li><b>Census API key</b> (api.census.gov/data/key_signup.html). Free, instant.</li>
+<li><b>Census API key</b> (api.census.gov/data/key_signup.html). Free and optional: the API works without one at low volume.</li>
 <li><b>OpenSky account</b> (opensky-network.org). Free, optional.</li>
 </ul>
 <p class="note">Keep keys in a <code>.env</code> file loaded with python-dotenv, and add <code>.env</code> and <code>data/</code> to <code>.gitignore</code> so neither ends up on GitHub.</p>
@@ -400,14 +400,16 @@ BOS leads on congestion and load factor but has little land to grow, so I applie
 <pre id="boot">uv python install 3.12
 uv init airport-agent --python 3.12
 cd airport-agent
-uv add anthropic streamlit duckdb pandas pyarrow httpx pyyaml python-dotenv openpyxl
+uv add google-genai streamlit duckdb pandas pyarrow httpx pyyaml python-dotenv openpyxl
 uv add --dev pytest
 # voice bonus
 uv add faster-whisper
 git init
 code .</pre>
 <h3 style="margin-top:18px">.env</h3>
-<pre>ANTHROPIC_API_KEY=sk-ant-...
+<pre>LLM_PROVIDER=gemini
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-2.5-flash
 CENSUS_API_KEY=...
 OPENSKY_CLIENT_ID=...
 OPENSKY_CLIENT_SECRET=...</pre>
