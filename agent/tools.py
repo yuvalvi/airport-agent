@@ -84,7 +84,9 @@ UNIT_NOTES = {
     "cancel_rate": "share of departures cancelled",
     "ops_per_runway": "airline takeoffs + landings per open runway per year (excludes general aviation)",
     "catchment_growth": "population change within 60 miles since 2020 (0.03 = +3%)",
-    "pct_*": "percentile 0-100 vs peer group (same FAA hub size); scale is vs all US airports",
+    "*_percentile_vs_peers": "percentile rank 0-100 vs peer group (same FAA hub size), NOT a percentage of anything; "
+                             "write it as e.g. '89th percentile'. scale_percentile is vs all US airports",
+    "national_rank_1_is_best": "position among all scored US airports, 1 = highest score",
     "score": "Investment Opportunity Score 0-100 = weighted percentiles minus feasibility penalty",
 }
 
@@ -131,8 +133,16 @@ def _scored(weights_key: tuple | None = None) -> pd.DataFrame:
     return score_airports(default_connection(), weights=weights, kpis=_kpis())
 
 
+def _rename(key: str) -> str:
+    """Field names the model can't misread: percentiles are not percentages, rank is not a percentile."""
+    if key.startswith("pct_"):
+        return f"{key[4:]}_percentile_vs_peers"
+    return {"rank_national": "national_rank_1_is_best"}.get(key, key)
+
+
 def _rows(df: pd.DataFrame) -> list[dict]:
-    return df[[c for c in ROW_COLS if c in df.columns]].to_dict("records")
+    recs = df[[c for c in ROW_COLS if c in df.columns]].to_dict("records")
+    return [{_rename(k): v for k, v in r.items()} for r in recs]
 
 
 def _resolve(codes: list[str]) -> tuple[list[str], list[str]]:
@@ -271,7 +281,7 @@ def unmet_demand(iata: str, target_load_factor: float = 0.80) -> dict:
     data = {
         "airport": r.iata,
         "load_factor": r.load_factor,
-        "load_factor_percentile_vs_peers": r.pct_capacity_utilization,
+        "load_factor_percentile_vs_peers": r.pct_capacity_utilization,  # already in the safe naming
         "seats_12m": r.seats_12m,
         "passengers_12m": r.pf_pax_12m,
         "extra_seats_needed_for_target_load_factor": seats_needed,

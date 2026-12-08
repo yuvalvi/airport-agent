@@ -132,7 +132,7 @@ def fmt_rank(out: dict, region: str) -> str:
         lines.append(f"| {i} | {r['iata']} {r['name']} | {r['hub']} | {r['score']:.0f} | {num(r['pax_12m'])} | "
                      f"{pct(r['pax_cagr_3y'])} | {pct(r['load_factor'], 0)} | {mins(r['avg_taxi_out'])} | {r['confidence']} |")
     top = rows[0]
-    drivers = sorted(((k[4:], v) for k, v in top.items() if k.startswith("pct_") and v is not None), key=lambda kv: -kv[1])
+    drivers = sorted(((k[:-20], v) for k, v in top.items() if k.endswith("_percentile_vs_peers") and v is not None), key=lambda kv: -kv[1])
     lines += ["", f"{top['iata']} leads, driven by {', '.join(f'{k.replace('_', ' ')} ({v:.0f}th pct)' for k, v in drivers[:2])}."]
     return "\n".join(lines) + footer(out)
 
@@ -144,7 +144,7 @@ def fmt_compare(out: dict) -> str:
     metrics = [("Passengers (12 mo)", "pax_12m", num), ("Avg taxi-out", "avg_taxi_out", mins),
                ("Departures 15+ min late", "del15_rate", pct), ("Cancelled", "cancel_rate", lambda x: pct(x, 2)),
                ("Airline ops per runway", "ops_per_runway", num), ("Runways", "runways", num),
-               ("Load factor", "load_factor", lambda x: pct(x, 0)), ("Congestion pct vs peers", "pct_congestion", lambda x: "n/a" if x is None else f"{x:.0f}"),
+               ("Load factor", "load_factor", lambda x: pct(x, 0)), ("Congestion pct vs peers", "congestion_percentile_vs_peers", lambda x: "n/a" if x is None else f"{x:.0f}"),
                ("Investment score", "score", lambda x: f"{x:.0f}"), ("Hub size", "hub", str)]
     lines = ["**Comparison**", "", head, sep]
     for label, key, f in metrics:
@@ -157,7 +157,7 @@ def congestion_verdict(rows: list[dict]) -> str:
     """Say which airport leads each congestion signal; they often disagree."""
     signals = [("avg_taxi_out", "taxi-out time"), ("del15_rate", "share of late departures"),
                ("cancel_rate", "cancellations"), ("ops_per_runway", "flights per runway"),
-               ("pct_congestion", "congestion relative to its peer group")]
+               ("congestion_percentile_vs_peers", "congestion relative to its peer group")]
     leaders: dict[str, list[str]] = {}
     for key, label in signals:
         vals = [(r.get(key), r["iata"]) for r in rows if r.get(key) is not None]
@@ -207,7 +207,7 @@ def fmt_profile(out: dict) -> str:
     if not r:
         return " ".join(out["caveats"])
     return (f"**{r['iata']} {r['name']}** ({r['city']}, {r['state']}; {r['hub']} hub): score **{r['score']:.0f}**, "
-            f"national rank {r['rank_national']}, confidence {r['confidence']}.\n\n"
+            f"national rank {r['national_rank_1_is_best']}, confidence {r['confidence']}.\n\n"
             f"- Passengers {num(r['pax_12m'])}, growth {pct(r['pax_cagr_3y'])}/yr, load factor {pct(r['load_factor'], 0)}\n"
             f"- Taxi-out {mins(r['avg_taxi_out'])}, {pct(r['del15_rate'])} late, {num(r['ops_per_runway'])} ops/runway\n"
             f"- Catchment population change since 2020: {pct(r['catchment_growth'])}") + footer(out)
