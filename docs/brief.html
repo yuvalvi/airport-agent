@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport Agent Build Brief</title>
+<meta name="claude:search" content="A build brief for a 24-hour take-home exercise: an AI agent that ranks US airports as renovation investment candidates. It lays out the architecture diagram, which public aviation data sources to use, a deterministic scoring model, how each sample question gets answered, a mock of the finished chat app, the tech stack, Windows setup and install commands, a 24-hour schedule and the deliverables checklist. Reads like an engineering design doc or project plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering brief a candidate builds from, conclusion first
+   IDEA an airport departures board crossed with a design doc: every section answers "what do I build"
+   PICTURE the data-flow diagram from public APIs through a deterministic scoring engine to the chat agent
+   COLOUR ice #dff1f7 ground band, ink #06222e, one hot pink #ff2e7e for the deterministic core; night ink ground
+   TYPE Space Grotesk 500/700 display + Inter text
+   LAYOUT title and ask across the top of the ice band, diagram full width beneath; sections below in two columns, stacked under 600px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#06222e);--ice:light-dark(#dff1f7,#0b3242);--ink:light-dark(#06222e,#e3f2f8);--mut:light-dark(#3e5a66,#9fc0cc);--line:light-dark(#b9d6e0,#1f4c5e);--pink:light-dark(#e0145f,#ff5c97);--soft:light-dark(#f2f9fb,#0a2b39)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700;text-wrap:balance;max-width:18ch}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:14px;text-wrap:balance}
+h3{font-size:19px;font-weight:700;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:var(--pink)}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.top{background:var(--ice)}
+.head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end;margin-bottom:28px}
+.lede{font-size:18px;margin:0}
+.lede b{color:var(--pink)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:14px 24px;margin-top:18px}
+.facts div{border-top:2px solid var(--ink);padding-top:6px}
+.facts b{display:block;font:700 22px/1.2 "Space Grotesk",sans-serif;white-space:nowrap}
+.facts span{font-size:14px;color:var(--mut)}
+.nav{display:flex;gap:6px 18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);font-size:15px}
+.nav a{flex:none;color:var(--ink);text-decoration:none;padding:8px 0}
+.nav a:hover,.nav a:focus-visible{color:var(--pink)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+figure{margin:0}
+.dia{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px}
+.dia svg{display:block;width:100%;min-width:860px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mut);margin-top:10px;max-width:90ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+.sec{border-top:1px solid var(--line)}
+.pt{font-size:18px;color:var(--mut);margin-bottom:22px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{font:600 14px Inter,sans-serif;text-align:left;color:var(--mut);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--line);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:600}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.tag.live{border-color:var(--pink);color:var(--pink)}
+.scroll{overflow-x:auto}
+.w{display:grid;grid-template-columns:minmax(9em,13em) minmax(0,1fr) 3.5em;gap:8px 14px;align-items:center;margin:14px 0}
+.w .bar{height:14px;background:var(--soft);border-radius:3px;overflow:hidden}
+.w .bar i{display:block;height:100%;background:var(--ink)}
+.w .bar i.k{background:var(--pink)}
+.w b{text-align:right;font-variant-numeric:tabular-nums}
+.w small{grid-column:1/-1;color:var(--mut);font-size:14px;margin-top:-6px}
+.formula{background:var(--soft);border-left:3px solid var(--pink);padding:14px 16px;border-radius:0 8px 8px 0;font-size:15px}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px}
+.q{border:1px solid var(--line);border-radius:10px;padding:18px}
+.q h3{font-size:18px}
+.q dl{margin:10px 0 0;display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 12px;font-size:15px}
+.q dt{color:var(--mut)}
+.q dd{margin:0}
+.app{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:0 1px 0 var(--line)}
+.bar0{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--ice);font-size:14px;font-weight:600}
+.bar0 .dot{width:10px;height:10px;border-radius:50%;background:var(--pink)}
+.appg{display:grid;grid-template-columns:minmax(0,1fr) 260px}
+.chat{padding:18px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:92%;padding:12px 14px;border-radius:12px;font-size:15px}
+.msg.u{align-self:flex-end;background:var(--ink);color:var(--bg)}
+.msg.a{background:var(--soft)}
+.msg.a table{font-size:14px;margin:8px 0}
+.msg.a td,.msg.a th{padding:5px 8px 5px 0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:13px;color:var(--mut);margin-top:8px}
+.input{display:flex;gap:8px;border-top:1px solid var(--line);padding:12px 18px}
+.input span{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--mut);font-size:15px}
+.input i{font-style:normal;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px;white-space:nowrap}
+.side{border-left:1px solid var(--line);padding:16px;font-size:14px;background:var(--soft)}
+.side h3{font-size:15px;margin-top:14px}
+.side h3:first-child{margin-top:0}
+.side ul{margin:4px 0;padding-left:18px}
+.conf{display:inline-block;background:var(--pink);color:#fff;border-radius:4px;padding:0 6px;font-weight:600}
+.stackl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 28px}
+.stackl div{border-top:1px solid var(--line);padding:12px 0}
+.stackl b{display:block;font-family:"Space Grotesk",sans-serif;font-size:17px}
+.stackl span{font-size:15px;color:var(--mut)}
+pre{overflow-x:auto;background:var(--soft);padding:16px;border-radius:8px;font:14px/1.5 ui-monospace,Consolas,monospace;margin:0}
+.copy{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;margin-bottom:10px}
+.copy:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
+.tl b{font:700 17px "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl span{display:block;color:var(--mut);font-size:15px}
+.ck{list-style:none;padding:0;margin:0}
+.ck li{padding:8px 0 8px 30px;position:relative;border-bottom:1px solid var(--line)}
+.ck li::before{content:"";position:absolute;left:0;top:12px;width:16px;height:16px;border:2px solid var(--ink);border-radius:3px}
+.ck li.k::before{border-color:var(--pink)}
+ul.plain{padding-left:20px;margin:0}
+ul.plain li{margin-bottom:8px}
+footer{font-size:14px;color:var(--mut)}
+@media(max-width:860px){.appg{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:760px){.head,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:7em minmax(0,1fr);gap:10px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mut);font-weight:400}.q dl{grid-template-columns:minmax(0,1fr)}.q dt{margin-top:6px}.w{grid-template-columns:minmax(0,1fr) 3em}.w .bar{grid-column:1/-1;grid-row:2}.tl li{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(prefers-reduced-motion:no-preference){.flow{stroke-dasharray:6 6;animation:f 1.6s linear infinite}@keyframes f{to{stroke-dashoffset:-12}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top">
+<div class="in">
+<div class="head">
+<div>
+<h1>Airport investment agent: what to build in 24 hours</h1>
+</div>
+<div>
+<p class="lede">A chat agent that ranks US airports as renovation bets. <b>Public BTS and FAA data feed a deterministic scoring engine</b>; Claude only picks tools, reads their numbers and explains them, always with assumptions, sources and a confidence level.</p>
+<div class="facts">
+<div><b>24 h</b><span>time box</span></div>
+<div><b>6 sources</b><span>all free, no paid API</span></div>
+<div><b>0–100</b><span>investment score</span></div>
+<div><b>2 files</b><span>code + design doc</span></div>
+</div>
+</div>
+</div>
+
+<figure class="dia" aria-labelledby="cap1">
+<svg viewBox="0 0 1350 380" role="img" aria-label="Data flows from public aviation sources through ETL into DuckDB, then a deterministic scoring engine, which the Claude agent calls as tools to answer questions in a chat UI; live FAA and OpenSky calls go straight to the tools.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" fill="currentColor">
+<rect x="10" y="30" width="190" height="220" rx="8" fill="none" stroke="currentColor"/>
+<text x="24" y="58" font-size="15" font-weight="700">Batch sources</text>
+<text x="24" y="88" font-size="13">BTS T-100 segments</text>
+<text x="24" y="114" font-size="13">BTS on-time perf.</text>
+<text x="24" y="140" font-size="13">FAA enplanements</text>
+<text x="24" y="166" font-size="13">FAA ATADS ops</text>
+<text x="24" y="192" font-size="13">OurAirports runways</text>
+<text x="24" y="218" font-size="13">Census ACS</text>
+<rect x="10" y="280" width="190" height="80" rx="8" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
+<text x="24" y="306" font-size="15" font-weight="700">Live APIs</text>
+<text x="24" y="330" font-size="13">FAA NAS Status</text>
+<text x="24" y="350" font-size="13">OpenSky flights</text>
+
+<rect x="280" y="100" width="140" height="80" rx="8" fill="none" stroke="currentColor"/>
+<text x="350" y="134" font-size="15" font-weight="700" text-anchor="middle">ETL scripts</text>
+<text x="350" y="156" font-size="13" text-anchor="middle">clean, join, IATA</text>
+
+<rect x="500" y="100" width="140" height="80" rx="8" fill="none" stroke="currentColor"/>
+<text x="570" y="134" font-size="15" font-weight="700" text-anchor="middle">DuckDB</text>
+<text x="570" y="156" font-size="13" text-anchor="middle">Parquet tables</text>
+
+<rect x="720" y="90" width="160" height="100" rx="8" fill="none" stroke="var(--pink)" stroke-width="2.5"/>
+<text x="800" y="124" font-size="15" font-weight="700" text-anchor="middle" fill="var(--pink)">Scoring engine</text>
+<text x="800" y="146" font-size="13" text-anchor="middle">KPIs + weights</text>
+<text x="800" y="166" font-size="13" text-anchor="middle">pure Python</text>
+
+<rect x="960" y="50" width="160" height="180" rx="8" fill="none" stroke="currentColor"/>
+<text x="1040" y="80" font-size="15" font-weight="700" text-anchor="middle">Agent</text>
+<rect x="976" y="94" width="128" height="50" rx="6" fill="none" stroke="currentColor"/>
+<text x="1040" y="124" font-size="13" text-anchor="middle">Claude (LLM)</text>
+<rect x="976" y="160" width="128" height="50" rx="6" fill="none" stroke="currentColor"/>
+<text x="1040" y="190" font-size="13" text-anchor="middle">tool layer</text>
+<line x1="1040" y1="144" x2="1040" y2="160" stroke="currentColor" marker-end="url(#ar)" marker-start="url(#ar)"/>
+
+<rect x="1200" y="90" width="140" height="100" rx="8" fill="none" stroke="currentColor"/>
+<text x="1270" y="124" font-size="15" font-weight="700" text-anchor="middle">Chat UI</text>
+<text x="1270" y="146" font-size="13" text-anchor="middle">text + voice</text>
+<text x="1270" y="166" font-size="13" text-anchor="middle">analyst</text>
+
+<line x1="200" y1="140" x2="278" y2="140" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="240" y="130" font-size="12" text-anchor="middle">download</text>
+<line x1="420" y1="140" x2="498" y2="140" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="460" y="130" font-size="12" text-anchor="middle">write</text>
+<line x1="640" y1="140" x2="718" y2="140" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="680" y="130" font-size="12" text-anchor="middle">SQL</text>
+<line x1="958" y1="185" x2="882" y2="160" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="920" y="204" font-size="12" text-anchor="middle">calls</text>
+<line x1="882" y1="125" x2="958" y2="110" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="920" y="104" font-size="12" text-anchor="middle">scores</text>
+<line x1="1198" y1="120" x2="1122" y2="120" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="1160" y="110" font-size="12" text-anchor="middle">question</text>
+<line x1="1122" y1="165" x2="1198" y2="165" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="1160" y="184" font-size="12" text-anchor="middle">answer</text>
+<path class="flow" d="M200 320 H1040 V232" fill="none" stroke="currentColor" marker-end="url(#ar)"/>
+<text x="600" y="310" font-size="12" text-anchor="middle">live calls at question time (status, recent flights)</text>
+</g>
+</svg>
+<figcaption id="cap1">Every number the analyst sees is computed by the pink box, not by the model. Claude decides which tool to call and turns the result into an explanation.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+<a href="#ask">The ask</a><a href="#apis">Public APIs</a><a href="#score">Scoring</a><a href="#questions">The 4 questions</a><a href="#product">End product</a><a href="#stack">Tech stack</a><a href="#setup">Setup</a><a href="#plan">24-hour plan</a><a href="#deliver">Deliverables</a>
+</nav>
+
+<section class="band" id="ask"><div class="in two">
+<div>
+<h2>The ask, in plain terms</h2>
+<p>A firm that invests in US airport modernization wants an analyst tool: <b>tell me which airports would earn most from a renovation that adds flight and passenger capacity</b>, and let me question the answer.</p>
+<p>They are grading judgment, not polish. A small, honest system that shows its working beats a large one that hides it.</p>
+</div>
+<div>
+<h3>Hard requirements</h3>
+<ul class="plain">
+<li>Pull data from <b>public APIs</b> (or public datasets).</li>
+<li><b>Deterministic</b> ranking or scoring logic, not just LLM opinion.</li>
+<li>A <b>chat interface</b> with conversational follow-ups. Voice is a bonus.</li>
+<li>Clear <b>reasoning, assumptions, uncertainty and scope</b> in every answer.</li>
+<li>Deliver <b>source code</b> plus a <b>short design doc</b>: scoring method, trade-offs, where AI is used.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band sec" id="apis"><div class="in">
+<h2>Public data: BTS and FAA files for the core, two live APIs for freshness</h2>
+<p class="pt">All free and keyless except OpenSky (free account) and Census (free key). Download the batch files once into DuckDB; don't call them per question.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Source</th><th>What it gives you</th><th>Used for</th><th>Access</th></tr></thead>
+<tbody>
+<tr><td>BTS T-100 Segment (domestic + international)</td><td>Monthly per route and carrier: departures scheduled and performed, seats, passengers, freight, distance, service class</td><td>Load factor, seat growth, long-haul share, passenger vs cargo split</td><td><span class="tag">CSV download</span> transtats.bts.gov</td></tr>
+<tr><td>BTS Airline On-Time Performance</td><td>Every domestic flight of large carriers: departure delay, taxi-out minutes, cancellations and causes</td><td>Congestion: taxi-out, % delayed, cancellation rate</td><td><span class="tag">CSV download</span> transtats.bts.gov</td></tr>
+<tr><td>FAA Passenger Boarding (Enplanement) data</td><td>Annual enplanements per airport and hub size (large, medium, small, non-hub)</td><td>Scale, 5-year growth (CAGR), peer groups</td><td><span class="tag">XLSX download</span> faa.gov</td></tr>
+<tr><td>FAA ATADS / OPSNET</td><td>Airport operations counts (takeoffs and landings)</td><td>Operations per runway</td><td><span class="tag">Web export</span> aspm.faa.gov</td></tr>
+<tr><td>OurAirports</td><td>Every airport: IATA/ICAO codes, state (iso_region), coordinates, runways</td><td>Region filters (New England), runway count, distances</td><td><span class="tag">CSV, no key</span> ourairports.com/data</td></tr>
+<tr><td>US Census ACS API</td><td>Population and income by county or metro</td><td>Catchment growth (demand driver)</td><td><span class="tag">REST, free key</span> api.census.gov</td></tr>
+<tr><td>FAA NAS Status</td><td>Current ground stops, ground delay programs, closures</td><td>"Right now" context in congestion answers</td><td><span class="tag live">Live REST, no key</span> nasstatus.faa.gov</td></tr>
+<tr><td>OpenSky Network</td><td>Arrivals and departures by airport (ICAO code) for recent days</td><td>Sanity check on recent traffic; optional</td><td><span class="tag live">Live REST, free account</span> opensky-network.org</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Skip paid flight APIs (AviationStack, FlightAware, Cirium): free tiers are tiny and add nothing the BTS files lack. BTS data lags by about 3 months, so say "latest 12 months available" in answers. Join everything on the IATA code; OpenSky needs ICAO (KSFO), which OurAirports maps.</p>
+</div></section>
+
+<section class="band sec" id="score"><div class="in two">
+<div>
+<h2>Scoring: five weighted KPIs, percentile-ranked against peers</h2>
+<p>Each KPI is converted to a percentile (0–100) within the airport's peer set, so a medium hub is not punished for not being LAX. The weighted sum is the <b>Investment Opportunity Score</b>. Weights live in <code>weights.yaml</code> so the analyst can change them in chat.</p>
+<div class="formula"><b>score</b> = Σ weight<sub>k</sub> × percentile(KPI<sub>k</sub>) − feasibility penalty<br><span class="note">Penalty: known hard caps (curfews, passenger caps, no land to expand). Hand-curated list, flagged in the answer.</span></div>
+<h3 style="margin-top:22px">Confidence</h3>
+<p>High when all five KPIs have data from the last 12 months; medium if one is missing or older; low otherwise (common for small airports not in the on-time dataset). Always shown next to the score.</p>
+<h3>Sensitivity check</h3>
+<p>Also rank under two other weight sets (growth-heavy, congestion-heavy). If the top 3 change, the agent says the ranking is weight-sensitive.</p>
+</div>
+<div>
+<div id="wts"></div>
+<h3 style="margin-top:18px">Supporting metrics (asked for, not scored)</h3>
+<ul class="plain">
+<li><b>Long-haul share</b>: departures with distance ≥ 3,000 mi ÷ all departures. Threshold is an assumption; also show at 2,500 mi.</li>
+<li><b>Unmet demand proxy</b>: load factor above 85%, schedule completion (performed ÷ scheduled), delay and ground-delay-program frequency. Spill estimate = passengers turned away when load factor nears 100%.</li>
+<li><b>Ops per runway</b>: annual operations ÷ runways, a rough capacity ceiling signal.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band sec" id="questions"><div class="in">
+<h2>How the agent answers each sample question</h2>
+<p class="pt">Use these four as your acceptance tests. Write them into an eval script on day one.</p>
+<div class="qs">
+<div class="q"><h3>Which airports in New England are strong candidates for terminal expansion?</h3>
+<dl><dt>Tools</dt><dd><code>find_airports(region="New England")</code> → <code>rank_airports(...)</code></dd>
+<dt>Logic</dt><dd>Filter to ME, NH, VT, MA, RI, CT commercial service airports; rank by score; show top 3 with KPI breakdown.</dd>
+<dt>Watch out</dt><dd>Define "New England" explicitly. BOS is a large hub vs. small peers: say which peer set was used.</dd></dl></div>
+<div class="q"><h3>Compare LA and Santa Ana airport congestion levels.</h3>
+<dl><dt>Tools</dt><dd><code>compare_airports(["LAX","SNA"], "congestion")</code>, <code>live_status</code></dd>
+<dt>Logic</dt><dd>Side by side: taxi-out, % delayed, cancellations, ops per runway, load factor, plus current FAA status.</dd>
+<dt>Watch out</dt><dd>Resolve "LA" to LAX and say so. SNA runs under a nighttime curfew and passenger caps: congested by rule, which limits upside.</dd></dl></div>
+<div class="q"><h3>What is the percentage of long-haul flights out of Anchorage?</h3>
+<dl><dt>Tools</dt><dd><code>long_haul_share("ANC", threshold_mi=3000)</code></dd>
+<dt>Logic</dt><dd>T-100 domestic + international departures from ANC, last 12 months, split by passenger vs all-cargo service class.</dd>
+<dt>Watch out</dt><dd>ANC is a major cargo hub: the answer changes completely with and without freighters. Give both, state the threshold.</dd></dl></div>
+<div class="q"><h3>What is the unmet flight demand in SFO and why?</h3>
+<dl><dt>Tools</dt><dd><code>unmet_demand("SFO")</code>, <code>live_status("SFO")</code></dd>
+<dt>Logic</dt><dd>High load factors, cancellations and delay rates, ground delay frequency, top routes by load factor.</dd>
+<dt>Watch out</dt><dd>Say it is a proxy, not measured demand. "Why" is partly LLM context (closely spaced runways lose capacity in fog): label that as background, not computed.</dd></dl></div>
+</div>
+<p class="note" style="margin-top:14px">Follow-ups like "now weight growth higher" or "drop BOS and re-rank" work because the conversation keeps the last tool call and its parameters in history; the agent just calls the tool again with new arguments.</p>
+</div></section>
+
+<section class="band sec" id="product"><div class="in">
+<h2>The end product: one chat screen with the working shown beside it</h2>
+<p class="pt">Chat on the left; on the right, the evidence for the last answer. The numbers below are illustrative, not real data.</p>
+<div class="app">
+<div class="bar0"><span class="dot"></span>Airport Investment Agent</div>
+<div class="appg">
+<div class="chat">
+<div class="msg u">Which airports in New England are strong candidates for terminal expansion?</div>
+<div class="msg a">
+<b>Top 3 for terminal expansion (New England, commercial service):</b>
+<div class="scroll"><table>
+<thead><tr><th>Airport</th><th class="num">Score</th><th class="num">Pax CAGR</th><th class="num">Load factor</th><th class="num">Taxi-out</th></tr></thead>
+<tbody>
+<tr><td>BOS Boston Logan</td><td class="num">81</td><td class="num">3.9%</td><td class="num">86%</td><td class="num">19 min</td></tr>
+<tr><td>PVD Providence</td><td class="num">68</td><td class="num">6.2%</td><td class="num">84%</td><td class="num">12 min</td></tr>
+<tr><td>BDL Hartford</td><td class="num">64</td><td class="num">4.1%</td><td class="num">83%</td><td class="num">13 min</td></tr>
+</tbody></table></div>
+BOS leads on congestion and load factor but has little land to grow, so I applied a feasibility penalty. PVD's lead over BDL holds under all three weight sets.
+<div class="note">Assumes "New England" = ME, NH, VT, MA, RI, CT. Data: BTS T-100 and on-time, latest 12 months; FAA CY enplanements.</div>
+</div>
+<div class="msg u">Why is PVD ahead of BDL?</div>
+<div class="input"><span>Ask a follow-up…</span><i>Mic</i><i>Send</i></div>
+</div>
+<aside class="side">
+<h3>Confidence</h3><span class="conf">Medium</span> BDL taxi-out data is 14 months old.
+<h3>Score breakdown (PVD)</h3>
+<ul><li>Demand growth 25% → 88th pct</li><li>Load factor 20% → 71st</li><li>Congestion 25% → 52nd</li><li>Scale 15% → 40th</li><li>Catchment 15% → 63rd</li></ul>
+<h3>Tools called</h3>
+<ul><li>find_airports</li><li>rank_airports</li></ul>
+<h3>Out of scope</h3>
+<ul><li>Construction cost, revenue per passenger, airline lease terms</li></ul>
+</aside>
+</div>
+</div>
+</div></section>
+
+<section class="band sec" id="stack"><div class="in two">
+<div>
+<h2>Tech stack: all Python, one process, runs locally</h2>
+<div class="stackl">
+<div><b>Python 3.12 + uv</b><span>One language for ETL, scoring and agent.</span></div>
+<div><b>DuckDB + Parquet</b><span>Fast SQL over BTS CSVs, a single file, no server.</span></div>
+<div><b>pandas</b><span>KPI and percentile maths in the scoring module.</span></div>
+<div><b>Anthropic SDK, tool use</b><span>Claude Sonnet 5.5 (<code>claude-sonnet-5-5</code>) runs the agent loop.</span></div>
+<div><b>Streamlit</b><span><code>st.chat_input</code> + <code>st.chat_message</code> give a chat UI in under 100 lines.</span></div>
+<div><b>Voice (bonus)</b><span><code>st.audio_input</code> → local faster-whisper for speech to text.</span></div>
+<div><b>httpx</b><span>Live calls to FAA NAS Status and OpenSky, cached 5 min.</span></div>
+<div><b>pytest</b><span>Unit tests on scoring, plus the 4-question eval.</span></div>
+</div>
+<p class="note">Want more polish? Swap Streamlit for FastAPI + a small React/Next.js front end. Costs about 4 extra hours; not worth it in a 24-hour test.</p>
+</div>
+<div>
+<h3>Repository layout</h3>
+<button class="copy" id="cp" type="button">Copy layout</button>
+<pre id="tree">airport-agent/
+├── README.md            setup, run, sample questions
+├── DESIGN.md            the design doc deliverable
+├── weights.yaml         KPI weights + peer sets
+├── data/                raw downloads + airports.duckdb
+├── etl/
+│   ├── download.py      fetch BTS, FAA, OurAirports
+│   └── build_db.py      clean, join, write tables
+├── scoring/
+│   ├── kpis.py          load factor, CAGR, congestion…
+│   └── rank.py          percentiles, weights, confidence
+├── agent/
+│   ├── tools.py         tool functions + JSON schemas
+│   ├── live.py          FAA NAS Status, OpenSky
+│   ├── prompts.py       system prompt
+│   └── loop.py          Claude tool-use loop
+├── app.py               Streamlit chat UI
+└── tests/
+    ├── test_scoring.py
+    └── eval_questions.py</pre>
+<h3 style="margin-top:18px">System prompt rules</h3>
+<ul class="plain">
+<li>Never state a number that did not come from a tool result.</li>
+<li>Every answer ends with assumptions, data period and confidence.</li>
+<li>Label general aviation knowledge as background, separate from computed facts.</li>
+<li>If a question is out of scope (costs, returns), say so and say what data would answer it.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band sec" id="setup"><div class="in two">
+<div>
+<h2>New Windows machine: install these first (about 30 minutes)</h2>
+<p>Do this before the clock starts. Run in PowerShell; <code>winget</code> ships with Windows 11.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Install</th><th>Why</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Git</td><td>Version control, submit the repo</td><td><code>winget install Git.Git</code></td></tr>
+<tr><td>GitHub CLI</td><td>Create and push the repo from the terminal</td><td><code>winget install GitHub.cli</code></td></tr>
+<tr><td>uv</td><td>Installs Python 3.12 and manages packages</td><td><code>winget install astral-sh.uv</code></td></tr>
+<tr><td>VS Code</td><td>Editor (add the Python extension)</td><td><code>winget install Microsoft.VisualStudioCode</code></td></tr>
+<tr><td>DuckDB CLI</td><td>Optional: poke at the data with SQL</td><td><code>winget install DuckDB.cli</code></td></tr>
+<tr><td>Node.js LTS</td><td>Only if you choose React instead of Streamlit</td><td><code>winget install OpenJS.NodeJS.LTS</code></td></tr>
+</tbody></table></div>
+<p class="note">Close and reopen PowerShell after installing so the new commands are on PATH. Then set your identity: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email you@example.com</code>, and run <code>gh auth login</code>.</p>
+<h3 style="margin-top:18px">Accounts and keys</h3>
+<ul class="plain">
+<li><b>Anthropic API key</b> (console.anthropic.com), with a few dollars of credit. Required.</li>
+<li><b>GitHub account</b> to host the repo. Required.</li>
+<li><b>Census API key</b> (api.census.gov/data/key_signup.html). Free, instant.</li>
+<li><b>OpenSky account</b> (opensky-network.org). Free, optional.</li>
+</ul>
+<p class="note">Keep keys in a <code>.env</code> file loaded with python-dotenv, and add <code>.env</code> and <code>data/</code> to <code>.gitignore</code> so neither ends up on GitHub.</p>
+</div>
+<div>
+<h3>Create the project</h3>
+<button class="copy" id="cp2" type="button">Copy commands</button>
+<pre id="boot">uv python install 3.12
+uv init airport-agent --python 3.12
+cd airport-agent
+uv add anthropic streamlit duckdb pandas pyarrow httpx pyyaml python-dotenv openpyxl
+uv add --dev pytest
+# voice bonus
+uv add faster-whisper
+git init
+code .</pre>
+<h3 style="margin-top:18px">.env</h3>
+<pre>ANTHROPIC_API_KEY=sk-ant-...
+CENSUS_API_KEY=...
+OPENSKY_CLIENT_ID=...
+OPENSKY_CLIENT_SECRET=...</pre>
+<h3 style="margin-top:18px">Check it all works</h3>
+<pre>git --version
+uv run python --version
+uv run streamlit hello</pre>
+<p class="note"><code>openpyxl</code> reads the FAA enplanement spreadsheets. faster-whisper downloads a speech model (about 150 MB) on first use.</p>
+</div>
+</div></section>
+
+<section class="band sec" id="plan"><div class="in two">
+<div>
+<h2>24-hour plan: data and scoring first, UI last</h2>
+<ol class="tl">
+<li><b>0–2 h</b><div>Download data, inspect columns<span>T-100, on-time (12 months), FAA enplanements, OurAirports.</span></div></li>
+<li><b>2–6 h</b><div>ETL into DuckDB<span>One airport_kpis table keyed by IATA.</span></div></li>
+<li><b>6–9 h</b><div>Scoring engine + tests<span>Percentiles, weights, penalty, confidence, sensitivity.</span></div></li>
+<li><b>9–13 h</b><div>Tools + agent loop<span>8 tools with JSON schemas; CLI test of all 4 questions.</span></div></li>
+<li><b>13–16 h</b><div>Streamlit chat UI<span>Chat, evidence panel, weight sliders.</span></div></li>
+<li><b>16–18 h</b><div>Voice input (bonus)<span>Drop it first if behind.</span></div></li>
+<li><b>18–21 h</b><div>Eval and fix<span>Run the 4 questions plus follow-ups; tighten the prompt.</span></div></li>
+<li><b>21–24 h</b><div>DESIGN.md, README, demo recording<span>Leave a real 3 hours for this.</span></div></li>
+</ol>
+</div>
+<div>
+<h2>Agent tools</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Tool</th><th>Returns</th></tr></thead>
+<tbody>
+<tr><td><code>find_airports</code></td><td>Airports by region, state, city name or code</td></tr>
+<tr><td><code>get_airport_profile</code></td><td>All KPIs, hub size, runways, data period</td></tr>
+<tr><td><code>rank_airports</code></td><td>Scores, breakdown, confidence; optional custom weights</td></tr>
+<tr><td><code>compare_airports</code></td><td>Side-by-side metrics for 2–5 airports</td></tr>
+<tr><td><code>long_haul_share</code></td><td>Share by threshold, passenger vs cargo</td></tr>
+<tr><td><code>unmet_demand</code></td><td>Load factor, spill estimate, top full routes</td></tr>
+<tr><td><code>live_status</code></td><td>Current FAA delays and programs</td></tr>
+<tr><td><code>explain_methodology</code></td><td>Weights, definitions, caveats</td></tr>
+</tbody></table></div>
+<p class="note">Every tool returns <code>{data, source, as_of, caveats}</code> so the model always has the provenance to quote.</p>
+</div>
+</div></section>
+
+<section class="band sec" id="deliver"><div class="in two">
+<div>
+<h2>Deliverables checklist</h2>
+<ul class="ck">
+<li>Source code repo with README (setup in under 5 commands)</li>
+<li>Working chat UI answering all 4 sample questions</li>
+<li class="k">Deterministic scoring module with unit tests</li>
+<li>Follow-up questions work (re-rank, drill in, compare)</li>
+<li>Assumptions, data period and confidence in every answer</li>
+<li>DESIGN.md (2–3 pages, outline on the right)</li>
+<li>Voice input (bonus)</li>
+<li>Short demo video or GIF (nice to have)</li>
+</ul>
+</div>
+<div>
+<h2>DESIGN.md outline</h2>
+<ul class="plain">
+<li><b>Problem and scope</b>: what "profitable renovation" means here (capacity-constrained demand), what is excluded (costs, financing).</li>
+<li><b>Architecture</b>: the diagram at the top of this page.</li>
+<li><b>Scoring methodology</b>: KPIs, formulas, weights, peer groups, penalty, confidence.</li>
+<li><b>Where AI is used</b>: intent parsing, tool choice, entity resolution ("LA" → LAX), explanation. Not used for any number.</li>
+<li><b>Key trade-offs</b>: cached batch data vs live APIs (reproducible but ~3 months stale); percentiles vs absolute values; Streamlit vs custom front end; proxy for unmet demand vs true demand data.</li>
+<li><b>Limitations and next steps</b>: DB1B fares, gate counts, FAA forecasts (TAF), cost data, airport master plans.</li>
+</ul>
+</div>
+</div></section>
+
+<footer class="band sec"><div class="in">Build brief for the Forward Deployed Engineer exam, "Airport Investment Intelligence Agent". Mock numbers in the end-product section are illustrative.</div></footer>
+
+<script>
+{
+const W=[["Demand growth","5-yr enplanement CAGR (FAA)",25,1],["Congestion","taxi-out, % delayed, cancellations, ops per runway (BTS, FAA)",25,1],["Capacity utilization","load factor = passengers ÷ seats (T-100)",20,0],["Scale","log of annual enplanements",15,0],["Catchment growth","metro population growth (Census)",15,0]];
+document.getElementById('wts').innerHTML='<h3>Default weights</h3>'+W.map(w=>`<div class="w"><span><b style="text-align:left">${w[0]}</b></span><div class="bar"><i class="${w[3]?'k':''}" style="width:${w[2]*4}%"></i></div><b>${w[2]}%</b><small>${w[1]}</small></div>`).join('');
+const cp=document.getElementById('cp');
+cp.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('tree').textContent);cp.textContent='Copied'}catch(e){cp.textContent='Select and copy the text below'}setTimeout(()=>cp.textContent='Copy layout',2000)});
+const cp2=document.getElementById('cp2');
+cp2.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('boot').textContent);cp2.textContent='Copied'}catch(e){cp2.textContent='Select and copy the text below'}setTimeout(()=>cp2.textContent='Copy commands',2000)});
+}
+</script>
+</body>
+</html>
