@@ -126,16 +126,33 @@ def fmt_rank(out: dict, region: str) -> str:
     rows = out["data"] or []
     if not rows:
         return "No airports to rank. " + " ".join(out["caveats"])
-    lines = [f"**Top {len(rows)} renovation candidates in {region.title()}** (of {out.get('total_ranked')} scored):",
-             "", "| # | Airport | Hub | Score | Passengers | Growth/yr | Load factor | Taxi-out | Confidence |",
-             "|---|---|---|---|---|---|---|---|---|"]
-    for i, r in enumerate(rows, 1):
-        lines.append(f"| {i} | {r['iata']} {r['name']} | {r['hub']} | {r['score']:.0f} | {num(r['pax_12m'])} | "
-                     f"{pct(r['pax_cagr_3y'])} | {pct(r['load_factor'], 0)} | {mins(r['avg_taxi_out'])} | {r['confidence']} |")
-    top = rows[0]
-    drivers = sorted(((k[:-20], v) for k, v in top.items() if k.endswith("_percentile_vs_peers") and v is not None), key=lambda kv: -kv[1])
-    lines += ["", f"{top['iata']} leads, driven by {', '.join(f'{k.replace('_', ' ')} ({v:.0f}th pct)' for k, v in drivers[:2])}."]
-    return "\n".join(lines) + footer(out)
+    lines = [f"**Renovation candidates in {region.title()}, by hub tier** ({out.get('total_ranked')} scored). "
+             "Scores compare each airport with its own tier, so read them within a tier.", ""]
+    leaders = []
+    for tier in ("large", "medium", "small", "nonhub"):
+        tier_rows = [r for r in rows if r["hub"] == tier]
+        if not tier_rows:
+            continue
+        lines += [f"**{tier.capitalize()} hubs**", "",
+                  "| # | Airport | Score | Passengers | Added (3 yr) | Growth/yr | Load factor | Taxi-out | Confidence |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for r in tier_rows:
+            lines.append(f"| {r['rank_in_this_answer_within_tier']} | {r['iata']} {r['name']} | {r['score']:.0f} | "
+                         f"{num(r['pax_12m'])} | {num(r['added_pax_3y'])} | {pct(r['pax_cagr_3y'])} | "
+                         f"{pct(r['load_factor'], 0)} | {mins(r['avg_taxi_out'])} | {r['confidence']} |")
+        lines.append("")
+        top = tier_rows[0]
+        drivers = sorted(((k[:-20], v) for k, v in top.items() if k.endswith("_percentile_vs_peers") and v is not None),
+                         key=lambda kv: -kv[1])
+        leaders.append(f"{top['iata']} leads the {tier} hubs, driven by "
+                       + ", ".join(f"{k.replace('_', ' ')} ({ordinal(v)} percentile)" for k, v in drivers[:2]) + ".")
+    return "\n".join(lines + [" ".join(leaders)]) + footer(out)
+
+
+def ordinal(x: float) -> str:
+    n = int(round(x))
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
 
 
 def fmt_compare(out: dict) -> str:
@@ -192,7 +209,7 @@ def fmt_unmet(out: dict, live: dict) -> str:
     routes = ", ".join(f"{r['dest']} {pct(r['load_factor'], 0)}" for r in d["fullest_routes"][:5])
     ev = live["data"].get("events") or []
     lines = [f"**Unmet demand signals at {d['airport']}:**", "",
-             f"- Load factor {pct(d['load_factor'])} ({d['load_factor_percentile_vs_peers']:.0f}th percentile vs peers)",
+             f"- Load factor {pct(d['load_factor'])} ({ordinal(d['load_factor_percentile_vs_peers'])} percentile vs peers)",
              f"- Seat gap: about {num(d['extra_seats_needed_for_target_load_factor'])} more seats a year would be needed "
              f"to bring load factor to {pct(d['target_load_factor'], 0)}",
              f"- Fullest routes: {routes}",
@@ -208,7 +225,7 @@ def fmt_profile(out: dict) -> str:
     if not r:
         return " ".join(out["caveats"])
     return (f"**{r['iata']} {r['name']}** ({r['city']}, {r['state']}; {r['hub']} hub): score **{r['score']:.0f}**, "
-            f"national rank {r['national_rank_1_is_best']}, confidence {r['confidence']}.\n\n"
+            f"#{r['us_rank_within_hub_tier_1_is_best']} among US {r['hub']} hubs, confidence {r['confidence']}.\n\n"
             f"- Passengers {num(r['pax_12m'])}, growth {pct(r['pax_cagr_3y'])}/yr, load factor {pct(r['load_factor'], 0)}\n"
             f"- Taxi-out {mins(r['avg_taxi_out'])}, {pct(r['del15_rate'])} late, {num(r['ops_per_runway'])} ops/runway\n"
             f"- Catchment population change since 2020: {pct(r['catchment_growth'])}") + footer(out)

@@ -69,15 +69,17 @@ STATE_NAMES = {
 }
 
 ROW_COLS = [
-    "iata", "name", "city", "state", "hub", "score", "rank_national", "confidence",
-    "pax_12m", "pax_cagr_3y", "load_factor", "avg_taxi_out", "del15_rate", "cancel_rate",
+    "iata", "name", "city", "state", "hub", "rank", "score", "tier_rank", "confidence",
+    "pax_12m", "pax_cagr_3y", "added_pax_3y", "new_service", "load_factor", "avg_taxi_out", "del15_rate", "cancel_rate",
     "ops_per_runway", "runways", "completion_rate", "catchment_growth", "penalty", "penalty_reason",
     *[f"pct_{k}" for k in KPIS], "missing_kpis",
 ]
 
 UNIT_NOTES = {
     "pax_12m": "departing passengers, last 12 months",
-    "pax_cagr_3y": "compound annual growth of departing passengers over 3 years (0.05 = 5%/yr)",
+    "pax_cagr_3y": "compound annual growth of departing passengers over 3 years (0.05 = 5%/yr); "
+                   "null when new_service is true (under 10,000 passengers 3 years ago)",
+    "added_pax_3y": "departing passengers added vs 3 years ago (absolute); part of demand_growth, compared nationally",
     "load_factor": "share of seats filled on passenger flights (0.85 = 85%)",
     "avg_taxi_out": "average minutes from gate to takeoff",
     "del15_rate": "share of departures 15+ minutes late",
@@ -86,8 +88,10 @@ UNIT_NOTES = {
     "catchment_growth": "population change within 60 miles since 2020 (0.03 = +3%)",
     "*_percentile_vs_peers": "percentile rank 0-100 vs peer group (same FAA hub size), NOT a percentage of anything; "
                              "write it as e.g. '89th percentile'. scale_percentile is vs all US airports",
-    "national_rank_1_is_best": "position among all scored US airports, 1 = highest score",
-    "score": "Investment Opportunity Score 0-100 = weighted percentiles minus feasibility penalty",
+    "us_rank_within_hub_tier_1_is_best": "position among all scored US airports of the same hub tier, 1 = best",
+    "rank_in_this_answer_within_tier": "position in this result within its hub tier, 1 = best",
+    "score": "Investment Opportunity Score 0-100 = weighted percentiles minus feasibility penalty. Relative to "
+             "hub-size peers: only compare scores within the same hub tier, never across tiers",
 }
 
 
@@ -137,7 +141,8 @@ def _rename(key: str) -> str:
     """Field names the model can't misread: percentiles are not percentages, rank is not a percentile."""
     if key.startswith("pct_"):
         return f"{key[4:]}_percentile_vs_peers"
-    return {"rank_national": "national_rank_1_is_best"}.get(key, key)
+    return {"tier_rank": "us_rank_within_hub_tier_1_is_best",
+            "rank": "rank_in_this_answer_within_tier"}.get(key, key)
 
 
 def _rows(df: pd.DataFrame) -> list[dict]:
@@ -203,8 +208,9 @@ def get_airport_profile(iata: str) -> dict:
 
 
 def rank_airports(airports: list[str] | None = None, region: str | None = None,
-                  weights: dict[str, float] | None = None, hub: str | None = None, top_n: int = 10) -> dict:
-    """Rank airports by Investment Opportunity Score, optionally within a region or list, with custom weights."""
+                  weights: dict[str, float] | None = None, hub: str | None = None, top_n: int = 5) -> dict:
+    """Rank airports by Investment Opportunity Score within each FAA hub tier (large, medium, small; nonhub
+    only if asked for or listed), optionally within a region or list, with custom weights. top_n is per tier."""
     key = tuple(sorted((k, float(v)) for k, v in weights.items())) if weights else None
     try:
         s = _scored(key)
@@ -225,20 +231,27 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
         codes = s.iata.tolist()
     if hub:
         codes = s[s.iata.isin(codes) & (s.hub == hub.lower())].iata.tolist()
+    elif not airports:
+        # Nonhubs (<0.05% of US passengers) are a different investment; leave them out unless asked.
+        hubs = s[s.iata.isin(codes) & (s.hub != "nonhub")].iata.tolist()
+        if hubs:
+            if len(hubs) < len(codes):
+                caveats.append(f"{len(codes) - len(hubs)} nonhub airports left out (under 0.05% of US passengers); "
+                               "ask with hub='nonhub' to rank them.")
+            codes = hubs
     sub = rank_subset(s, codes)
+    caveats.append("Ranked within FAA hub tiers (large, medium, small, nonhub). Scores are relative to hub-size "
+                   "peers, so compare them only within a tier; pax_12m and added_pax_3y show absolute size.")
     note = sensitivity_note(sub)
     if note:
         caveats.append(note)
-    caveats.append("Small (nonhub) airports are scored against other small airports: a high score means "
-                   "strong signals for its size, not a large absolute opportunity. Check pax_12m.")
     if weights:
         caveats.append(f"Custom weights used: {dict(key)}.")
-    top = sub.head(max(1, int(top_n)))
-    data = [{**r, "alt_ranks": {c[5:]: int(top.loc[i, c]) for c in top.columns
-                                if c.startswith("rank_") and c != "rank_national"}}
+    top = sub[sub["rank"] <= max(1, int(top_n))]
+    data = [{**r, "alt_ranks": {c[5:]: int(top.loc[i, c]) for c in top.columns if c.startswith("rank_")}}
             for i, r in zip(top.index, _rows(top))]
     return _envelope(data, ALL_SOURCES, caveats, weights=s.attrs["weights"], total_ranked=len(sub),
-                     units=UNIT_NOTES)
+                     per_tier=sub.hub.value_counts().to_dict(), units=UNIT_NOTES)
 
 
 def compare_airports(airports: list[str]) -> dict:
@@ -325,7 +338,9 @@ def explain_methodology() -> dict:
         "goal": "Find airports where adding terminal/flight capacity is most likely to pay off: strong, "
                 "growing demand pressing against limited capacity.",
         "kpis": {
-            "demand_growth": "3-year CAGR of departing passengers (T-100).",
+            "demand_growth": "Mean of two percentiles: 3-year CAGR of departing passengers vs hub-size peers, and "
+                             "passengers added over 3 years vs all US airports (T-100). Not rated when the base "
+                             "year had under 10,000 passengers.",
             "congestion": "Mean percentile of avg taxi-out, % departures 15+ min late, cancellation rate "
                           "(BTS on-time) and airline ops per runway.",
             "capacity_utilization": "Load factor: passengers / seats on passenger flights.",
@@ -335,7 +350,10 @@ def explain_methodology() -> dict:
         "weights": cfg.weights,
         "alternative_weightings": cfg.alternatives,
         "peer_group": "Percentiles within FAA hub size (large/medium/small/nonhub by share of US passengers); "
-                      "scale is national.",
+                      "scale and passengers added are national. Rankings are made within each hub tier, because "
+                      "a peer-relative score of a nonhub is not comparable with a large hub's.",
+        "universe": "US airports with 10,000+ scheduled departing passengers a year (charter-only and "
+                    "business-jet airports excluded). Nonhubs are left out of rankings unless asked for.",
         "missing_data": "A missing KPI is left out and the remaining weights re-normalised (not counted as zero).",
         "feasibility_penalties": cfg.penalties,
         "confidence": "high = all KPIs present and 10+ months of on-time data; medium = one KPI missing "
@@ -383,7 +401,7 @@ SCHEMAS: list[dict] = [
          "weights": {"type": "object", "description": "Optional KPI weights (any scale)",
                      "properties": {k: {"type": "number"} for k in KPIS}},
          "hub": {"type": "string", "enum": ["large", "medium", "small", "nonhub"]},
-         "top_n": {"type": "integer", "description": "How many to return (default 10)"}}}},
+         "top_n": {"type": "integer", "description": "How many to return per hub tier (default 5)"}}}},
     {"name": "compare_airports", "description": compare_airports.__doc__,
      "parameters": {"type": "object", "properties": {"airports": _CODES}, "required": ["airports"]}},
     {"name": "long_haul_share", "description": long_haul_share.__doc__,

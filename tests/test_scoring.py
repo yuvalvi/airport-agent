@@ -20,6 +20,7 @@ def kpi_frame():
         "iata": ["AAA", "BBB", "CCC", "LRG"],
         "hub": ["medium", "medium", "medium", "large"],
         "pax_cagr_3y": [0.10, 0.05, 0.00, 0.02],
+        "added_pax_3y": [1.5e6, 0.7e6, 0.0, 2.3e6],
         "avg_taxi_out": [20.0, 15.0, 10.0, 25.0],
         "del15_rate": [0.25, 0.20, 0.15, 0.30],
         "cancel_rate": [0.03, 0.02, 0.01, 0.04],
@@ -60,8 +61,10 @@ def test_percentiles_are_within_peer_group_except_scale():
     # ...but scale is national, so it is still the biggest of all four.
     assert pct.loc[3, "pct_scale"] == 100
     assert pct.loc[0, "pct_scale"] == 75  # AAA: 3rd of 4 nationally
-    # Among medium hubs, AAA leads every signal
-    assert pct.loc[0, ["pct_demand_growth", "pct_congestion", "pct_capacity_utilization"]].eq(100).all()
+    # Among medium hubs, AAA leads every peer signal...
+    assert pct.loc[0, ["pct_congestion", "pct_capacity_utilization"]].eq(100).all()
+    # ...but demand growth mixes its peer growth rate (100) with passengers added nationally (3rd of 4: 75)
+    assert pct.loc[0, "pct_demand_growth"] == pytest.approx(87.5)
 
 
 def test_weighted_score_ignores_missing_kpis_instead_of_zeroing_them():
@@ -111,3 +114,13 @@ def test_rank_subset_and_sensitivity_note():
     assert sub.set_index("iata").loc["LRG", "rank_size_only"] == 1
     note = sensitivity_note(sub, top_n=1)
     assert "size_only" in note and "weight-sensitive" in note
+
+
+def test_hub_peer_group_ranks_within_tiers_large_first():
+    # A small airport's peer-relative score must never be ranked above a large hub's.
+    s = score_airports(None, config=Config(weights=EQUAL, peer_group="hub"), kpis=kpi_frame())
+    assert s.iata.iloc[0] == "LRG" and s.tier_rank.iloc[0] == 1
+    assert list(s[s.hub == "medium"].tier_rank) == [1, 2, 3]
+    sub = rank_subset(s, ["aaa", "ccc", "lrg"])
+    assert list(sub.iata) == ["LRG", "AAA", "CCC"]
+    assert list(sub["rank"]) == [1, 1, 2]

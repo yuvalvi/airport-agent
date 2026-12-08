@@ -3,7 +3,9 @@
 score = sum(weight_k * percentile_k) / sum(weight_k over KPIs with data) - penalty
 
 Percentiles are taken within the airport's peer group (FAA hub size by default),
-so a medium hub is compared with medium hubs, not with LAX.
+so a medium hub is compared with medium hubs, not with LAX. Because the score is
+relative to peers, rankings are also made within each hub tier: a 78 for a nonhub
+and a 62 for a large hub are not comparable numbers.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ KPIS = ["demand_growth", "congestion", "capacity_utilization", "scale", "catchme
 
 # Raw columns behind each KPI. Congestion averages the percentiles of its parts.
 KPI_COLUMNS = {
-    "demand_growth": ["pax_cagr_3y"],
+    "demand_growth": ["pax_cagr_3y", "added_pax_3y"],  # rate vs peers + absolute passengers added, national
     "congestion": ["avg_taxi_out", "del15_rate", "cancel_rate", "ops_per_runway"],
     "capacity_utilization": ["load_factor"],
     "scale": ["log_pax"],
@@ -62,8 +64,10 @@ def validate_weights(weights: dict[str, float]) -> dict[str, float]:
 
 
 # Compared against every airport, not just peers: a renovation's return grows with
-# absolute traffic, so size must count across hub groups.
-NATIONAL_COLUMNS = {"log_pax"}
+# absolute traffic, so size and absolute growth must count across hub groups.
+NATIONAL_COLUMNS = {"log_pax", "added_pax_3y"}
+
+HUB_ORDER = ["large", "medium", "small", "nonhub"]
 
 
 def percentiles(df: pd.DataFrame, group: str | None) -> pd.DataFrame:
@@ -123,31 +127,48 @@ def score_airports(con: duckdb.DuckDBPyConnection, config: Config | None = None,
     for name, alt in cfg.alternatives.items():
         df[f"score_{name}"] = (weighted_score(pct, alt) - df.penalty).clip(0, 100).round(1)
 
-    df = df.sort_values("score", ascending=False).reset_index(drop=True)
-    df["rank_national"] = range(1, len(df) + 1)
     df.attrs.update(attrs, weights=w, peer_group=group)
+    df = _tier_sort(df)
+    df["tier_rank"] = df.groupby("_tier").cumcount() + 1  # position among all US airports of its tier
+    return df.drop(columns="_tier")
+
+
+def _tier_sort(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort by hub tier (large first), then score. With a national peer group there is one tier."""
+    attrs = dict(df.attrs)
+    by_hub = df.attrs.get("peer_group", "hub") == "hub"
+    tier = df.hub.map({h: i for i, h in enumerate(HUB_ORDER)}).fillna(len(HUB_ORDER)) if by_hub else 0
+    df = df.assign(_tier=tier).sort_values(["_tier", "score"], ascending=[True, False]).reset_index(drop=True)
+    df.attrs.update(attrs)
     return df
 
 
 def rank_subset(scored: pd.DataFrame, iatas: list[str], alternatives: list[str] | None = None) -> pd.DataFrame:
-    """Rank a chosen set of airports, with their rank under each alternative weighting."""
-    sub = scored[scored.iata.isin([c.upper() for c in iatas])].copy()
-    sub = sub.sort_values("score", ascending=False).reset_index(drop=True)
-    sub["rank"] = range(1, len(sub) + 1)
+    """Rank a chosen set of airports within each hub tier, with their rank under each alternative weighting."""
+    sub = _tier_sort(scored[scored.iata.isin([c.upper() for c in iatas])].copy())
+    sub["rank"] = sub.groupby("_tier").cumcount() + 1
     alts = alternatives if alternatives is not None else [c[6:] for c in scored.columns if c.startswith("score_")]
     for a in alts:
-        sub[f"rank_{a}"] = sub[f"score_{a}"].rank(ascending=False, method="min").astype(int)
-    return sub
+        sub[f"rank_{a}"] = sub.groupby("_tier")[f"score_{a}"].rank(ascending=False, method="min").astype(int)
+    return sub.drop(columns="_tier")
 
 
 def sensitivity_note(sub: pd.DataFrame, top_n: int = 3) -> str | None:
-    """Plain-language warning if the top of the ranking changes under alternative weights."""
-    alt_cols = [c for c in sub.columns if c.startswith("rank_") and c != "rank_national"]
+    """Plain-language warning if the top of any tier's ranking changes under alternative weights."""
+    alt_cols = [c for c in sub.columns if c.startswith("rank_")]
     if not alt_cols or len(sub) < 2:
         return None
-    n = min(top_n, len(sub))
-    base_top = set(sub.nsmallest(n, "rank").iata)
-    changed = [c[5:] for c in alt_cols if set(sub.nsmallest(n, c).iata) != base_top]
+    groups = sub.groupby("hub") if sub.attrs.get("peer_group", "hub") == "hub" else [("all", sub)]
+    changed: dict[str, list[str]] = {}
+    for tier, g in groups:
+        if len(g) < 2:
+            continue
+        n = min(top_n, len(g))
+        base_top = set(g.nsmallest(n, "rank").iata)
+        for c in alt_cols:
+            if set(g.nsmallest(n, c).iata) != base_top:
+                changed.setdefault(c[5:], []).append(str(tier))
     if not changed:
-        return f"The top {n} is the same under every alternative weighting (robust)."
-    return f"The top {n} changes under the {', '.join(changed)} weighting(s): the ranking is weight-sensitive."
+        return f"The top {top_n} of each tier is the same under every alternative weighting (robust)."
+    detail = "; ".join(f"{a} ({', '.join(ts)})" for a, ts in changed.items())
+    return f"The top {top_n} changes under some weightings: {detail}. The ranking is weight-sensitive there."

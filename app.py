@@ -199,12 +199,13 @@ with side_col, st.container(key="sidepanel"):
             st.warning("Set at least one weight above zero.")
         else:
             out = rank_airports(region=None if region == "All US" else region,
-                                hub=None if hub == "Any" else hub, weights=weights, top_n=15)
+                                hub=None if hub == "Any" else hub, weights=weights, top_n=10)
             rows = out["data"] or []
             if rows:
-                df = pd.DataFrame(rows)[["iata", "name", "hub", "score", "confidence", "pax_12m",
-                                         "pax_cagr_3y", "load_factor", "avg_taxi_out"]]
-                df = df.rename(columns={"pax_12m": "passengers", "pax_cagr_3y": "growth/yr",
+                df = pd.DataFrame(rows)[["hub", "rank_in_this_answer_within_tier", "iata", "name", "score",
+                                         "confidence", "pax_12m", "pax_cagr_3y", "load_factor", "avg_taxi_out"]]
+                df = df.rename(columns={"rank_in_this_answer_within_tier": "#", "pax_12m": "passengers",
+                                        "pax_cagr_3y": "growth/yr",
                                         "load_factor": "load factor", "avg_taxi_out": "taxi-out min"})
                 st.dataframe(df, hide_index=True, use_container_width=True, column_config={
                     "growth/yr": st.column_config.NumberColumn(format="percent"),
