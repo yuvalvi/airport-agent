@@ -12,9 +12,11 @@ import re
 from . import tools as T
 
 INTENTS = [
+    ("out_of_scope", r"\bcost|revenue|financ|budget|\bprice|\bROI\b|return on|lease"),
     ("long_haul", r"long[\s-]?haul"),
     ("unmet", r"unmet|pent[\s-]?up|spill|capacity constrain"),
-    ("method", r"methodolog|how (do|does) (you|the) (score|rank)|scoring|weights?\b"),
+    ("method", r"methodolog|how (do|does|did) (you|the|it) (score|rank|calculat|comput)|calculat\w* the (investment )?score|scoring"),
+    ("reweight", r"weight|re-?rank|emphasi[sz]e|prioriti[sz]e"),
     ("compare", r"compar|\bvs\.?\b|versus|congestion"),
     ("rank", r"candidate|best|top|rank|strong|opportunit|invest"),
 ]
@@ -24,6 +26,7 @@ class Router:
     def __init__(self) -> None:
         self.last_airports: list[str] = []
         self.last_region: str | None = None
+        self.last_intent: str | None = None
 
     def _airports_in(self, text: str) -> list[str]:
         """Airport codes in the order the question mentions them."""
@@ -51,8 +54,10 @@ class Router:
         airports = self._airports_in(question)
         region = self._region_in(question)
         intent = next((name for name, pat in INTENTS if re.search(pat, question, re.I)), None)
-        if not airports and not region:  # follow-up: reuse context
+        follow_up = not airports and not region
+        if follow_up:  # "what about ...?": reuse the airports, region and topic in play
             airports, region = self.last_airports, self.last_region
+            intent = intent or self.last_intent
         calls: list[dict] = []
 
         def run(name: str, **args) -> dict:
@@ -60,7 +65,20 @@ class Router:
             calls.append({"name": name, "args": args, "result": out})
             return out
 
-        if intent == "method":
+        if intent == "out_of_scope":
+            text = ("That is outside what this agent can answer: it has no construction cost, airport revenue, "
+                    "financing or lease data. Answering it would need airport financial reports (FAA Form 5100-127, "
+                    "CATS), capital improvement plans and cost benchmarks. I can show the demand and capacity side: "
+                    "ranking, congestion, load factors and unmet-demand signals.")
+        elif intent == "reweight" and region:
+            cfg = T.load_config()
+            pick = next((n for n in cfg.alternatives if n.split("_")[0] in question.lower()), None)
+            weights = cfg.alternatives[pick] if pick else None
+            text = fmt_rank(run("rank_airports", region=region, top_n=5, **({"weights": weights} if weights else {})),
+                            region)
+            if pick:
+                text = f"Re-ranked with the **{pick.replace('_', '-')}** weighting {weights}.\n\n" + text
+        elif intent == "method":
             text = fmt_method(run("explain_methodology"))
         elif intent == "long_haul" and airports:
             text = fmt_long_haul(run("long_haul_share", iata=airports[0]))
@@ -77,6 +95,8 @@ class Router:
                     "a state or a region such as 'New England'. I can rank candidates, compare airports, "
                     "compute long-haul share, assess unmet demand and explain the scoring.")
         self.last_airports, self.last_region = airports or self.last_airports, region or self.last_region
+        if intent in ("long_haul", "unmet", "compare", "rank"):
+            self.last_intent = intent
         return text, calls
 
 
