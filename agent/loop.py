@@ -18,6 +18,7 @@ from typing import Callable
 
 from dotenv import load_dotenv
 
+from .grounding import check
 from .prompts import SYSTEM_PROMPT
 from .router import Router
 from .tools import SCHEMAS, call_tool
@@ -150,14 +151,26 @@ class ClaudeProvider:
         return Answer("I needed too many tool calls to answer that; please narrow the question.", calls, self.name)
 
 
+REPAIR_PROMPT = ("Check before I read this: these figures in your answer match no tool result in this "
+                 "conversation: {figures}. Replace each with the value the tools returned, or remove it if no tool "
+                 "gives it (background facts must be labelled as background). Reply with the full corrected answer "
+                 "only, no preamble.")
+
+
 class Agent:
-    """One conversation. Keeps history so follow-up questions work."""
+    """One conversation. Keeps history so follow-up questions work.
+
+    After the model answers, every figure is checked against the tool results of the
+    conversation (agent/grounding.py). If any match nothing, the model gets one chance to
+    correct them; anything still unmatched is flagged in the answer's note.
+    """
 
     def __init__(self, provider: str | None = None) -> None:
         self.requested = (provider or os.getenv("LLM_PROVIDER", "gemini")).strip().lower()
         self.router = Router()
         self.llm = None
         self.setup_error: str | None = None
+        self.seen: list = []  # tool results and arguments so far, for the grounding check
         if self.requested in ("gemini", "claude"):
             try:
                 self.llm = GeminiProvider() if self.requested == "gemini" else ClaudeProvider()
@@ -171,7 +184,9 @@ class Agent:
     def ask(self, question: str, progress: Progress = _noop) -> Answer:
         if self.llm:
             try:
-                return self.llm.ask(question, progress)
+                a = self.llm.ask(question, progress)
+                self.seen += [x for c in a.tool_calls for x in (c["result"], c["args"])]
+                return self._grounded(a, question, progress)
             except Exception as e:
                 progress(f"{self.llm.name} failed ({type(e).__name__}); answering in keyword mode")
                 text, calls = self.router.answer(question, progress)
@@ -179,6 +194,26 @@ class Agent:
                                                         f"{str(e)[:160]}); answered in keyword mode.")
         text, calls = self.router.answer(question, progress)
         return Answer(text, calls, "none", note=self.setup_error)
+
+    def _grounded(self, a: Answer, question: str, progress: Progress) -> Answer:
+        g = check(a.text, self.seen, question=question)
+        if g.ok:
+            return a
+        progress(f"Checking figures: {len(g.ungrounded)} not found in tool results; asking the model to correct them")
+        try:
+            fixed = self.llm.ask(REPAIR_PROMPT.format(figures=", ".join(g.ungrounded)), progress)
+        except Exception:  # keep the first answer, flagged, rather than losing it
+            return Answer(a.text, a.tool_calls, a.provider,
+                          note=f"Not found in tool results, treat with care: {', '.join(g.ungrounded)}.")
+        self.seen += [x for c in fixed.tool_calls for x in (c["result"], c["args"])]
+        g2 = check(fixed.text, self.seen, question=question)
+        better = fixed if fixed.text.strip() and len(g2.ungrounded) <= len(g.ungrounded) else a
+        left = g2.ungrounded if better is fixed else g.ungrounded
+        note = (f"Corrected {len(g.ungrounded) - len(left)} figure(s) that matched no tool result."
+                if better is fixed and len(left) < len(g.ungrounded) else None)
+        if left:
+            note = ((note + " ") if note else "") + (f"Not found in tool results, treat with care: {', '.join(left)}.")
+        return Answer(better.text, a.tool_calls + fixed.tool_calls, a.provider, note=note)
 
 
 if __name__ == "__main__":  # quick CLI: uv run python -m agent.loop
