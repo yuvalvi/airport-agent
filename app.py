@@ -17,8 +17,20 @@ st.set_page_config(page_title="Airport Investment Agent", page_icon="✈️", la
 # Wide markdown tables scroll inside their own column instead of spilling over the evidence panel.
 st.markdown("""<style>
 [data-testid="stColumn"] { min-width: 0; }
-.st-key-chatbox { height: calc(100vh - 250px) !important; min-height: 320px; }
-.block-container { padding-top: 2rem; padding-bottom: 1rem; }
+/* Chat box fills the space between the top bar and the pinned input. */
+/* 4rem top bar + ~130px pinned input bar: the rest of the window is for the chat. */
+.st-key-chatbox { flex: 0 0 auto !important; height: calc(100vh - 4rem - 150px); min-height: 200px;
+                  overflow-y: auto; flex-wrap: nowrap; }
+[data-testid="stMainBlockContainer"], .block-container { padding-top: 4rem; padding-bottom: 0; }
+/* The side panel scrolls on its own too, so the page itself never needs to. */
+.st-key-sidepanel { flex: 0 0 auto !important; height: calc(100vh - 4rem - 150px); overflow-y: auto;
+                    flex-wrap: nowrap; font-size: 0.85rem; }
+/* Each panel scrolls on its own: reaching the end of one doesn't hand the wheel to the page. */
+.st-key-chatbox, .st-key-sidepanel { overscroll-behavior: contain; }
+/* The panels are sized to the window, so the page itself never needs to scroll (tiny windows excepted). */
+@media (min-height: 450px) { main.stMain { overflow: hidden; } }
+.st-key-sidepanel [data-testid="stMarkdownContainer"] p,
+.st-key-sidepanel [data-testid="stMarkdownContainer"] li { font-size: 0.85rem; }
 [data-testid="stChatMessage"] { min-width: 0; overflow: hidden; }
 [data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; font-size: 0.9rem; }
 [data-testid="stMarkdownContainer"] th, [data-testid="stMarkdownContainer"] td { white-space: nowrap; }
@@ -58,8 +70,12 @@ def ask(question: str) -> None:
     st.rerun()
 
 
+def _steps_label(n: int) -> str:
+    return f"Steps: {n} tool call{'s' if n != 1 else ''}"
+
+
 def answer_pending() -> None:
-    """Run the agent with a live status box listing each model call and tool call as it happens."""
+    """Run the agent with a live status box listing each tool call as it happens."""
     question = st.session_state.pop("pending")
     st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
@@ -69,14 +85,17 @@ def answer_pending() -> None:
             steps: list[str] = []
 
             def progress(line: str) -> None:
-                steps.append(line)
-                status.update(label=line)
-                status.write(f"`{line}`" if line.startswith("Calling") else line)
+                # Only our own tool calls are steps; model requests and retries just mean "thinking".
+                if not line.startswith("Calling "):
+                    status.update(label="Thinking…")
+                    return
+                call = line.removeprefix("Calling ")
+                steps.append(call)
+                status.update(label=f"Running {call.split('(')[0]}…")
+                status.write(f"`{call}`")
 
             a = agent.ask(question, progress)
-            tools_used = sum(s.startswith("Calling") for s in steps)
-            status.update(label=f"Done: {tools_used} tool call{'s' if tools_used != 1 else ''}",
-                          state="complete", expanded=False)
+            status.update(label=_steps_label(len(steps)), state="complete", expanded=False)
     st.session_state.messages.append({"role": "assistant", "content": a.text, "calls": a.tool_calls,
                                       "note": a.note, "provider": a.provider, "steps": steps})
     st.rerun()
@@ -103,46 +122,53 @@ with st.sidebar:
     st.caption("Every number comes from deterministic tools over public BTS, OurAirports and Census data; "
                "the model only chooses tools and explains results.")
 
-chat_col, side_col = st.columns([3, 2], gap="large")
+chat_col, side_col = st.columns([7, 3], gap="medium")  # chat gets ~70% of the width
 
 # ---------- chat ----------
 with chat_col:
     # Conversation scrolls inside a box sized to the window; the input stays visible below it.
-    with st.container(height=560, border=True, key="chatbox"):
+    with st.container(border=True, key="chatbox"):  # sized and made scrollable in the CSS above
         if not st.session_state.messages and not st.session_state.get("pending"):
             st.info("Ask about US airports: rank candidates in a region, compare congestion, long-haul share, "
                     "unmet demand, or how the score works. Follow-up questions keep the context.")
         for m in st.session_state.messages:
             with st.chat_message(m["role"]):
                 if m.get("steps"):
-                    with st.expander(f"Steps: {sum(s.startswith('Calling') for s in m['steps'])} tool calls"):
+                    with st.expander(_steps_label(len(m["steps"]))):
                         for s in m["steps"]:
-                            st.markdown(f"`{s}`" if s.startswith("Calling") else s)
+                            st.markdown(f"`{s}`")
                 st.markdown(m["content"])
                 if m.get("note"):
                     st.caption(f"⚠ {m['note']}")
         if st.session_state.get("pending"):
             answer_pending()
 
-    if prompt := st.chat_input("Ask a question or a follow-up…"):
-        ask(prompt)
-
-    audio = st.audio_input("Or ask by voice", label_visibility="collapsed")
-    if audio is not None and st.session_state.get("last_audio") != audio.file_id:
-        st.session_state.last_audio = audio.file_id
-        text = transcribe(audio.getvalue())
-        if text:
-            ask(text)
-
-    # Keep the newest message in view, like a chat app (same-origin script reaches the page).
-    components.html("""<script>
-      const box = window.parent.document.querySelector('.st-key-chatbox');
-      if (box) { const s = box.querySelector('[data-testid="stVerticalBlock"]')?.parentElement || box;
-                 [box, s].forEach(el => el.scrollTop = el.scrollHeight); }
+    # Bring the newest message into view, like a chat app (same-origin script reaches the page).
+    # The message count makes the snippet differ per turn, so Streamlit re-runs it each time.
+    components.html(f"""<script>
+      // turn {len(st.session_state.messages)}
+      const go = () => {{
+        const box = window.parent.document.querySelector('.st-key-chatbox');
+        const msgs = box ? box.querySelectorAll('[data-testid="stChatMessage"]') : [];
+        if (msgs.length) box.scrollTop += msgs[msgs.length - 1].getBoundingClientRect().top
+                                    - box.getBoundingClientRect().top - 8;
+      }};
+      [100, 400, 1200].forEach(t => setTimeout(go, t));
     </script>""", height=0)
 
+# ---------- input: outside the columns, so Streamlit pins it to the bottom of the window ----------
+# The mic button inside the box records voice; Gemini transcribes it into a question.
+sent = st.chat_input("Ask a question or a follow-up…", accept_audio=True)
+if sent:
+    question = (sent.text or "").strip()
+    if not question and sent.audio is not None:
+        with st.spinner("Transcribing…"):
+            question = transcribe(sent.audio.getvalue()) or ""
+    if question:
+        ask(question)
+
 # ---------- evidence + leaderboard ----------
-with side_col:
+with side_col, st.container(key="sidepanel"):
     tab_ev, tab_lb = st.tabs(["Evidence for last answer", "Leaderboard"])
 
     with tab_ev:
