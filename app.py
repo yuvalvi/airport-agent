@@ -6,12 +6,23 @@ import json
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from agent.loop import Agent
 from agent.tools import REGIONS, _as_of, rank_airports
 from scoring.rank import KPIS, load_config
 
 st.set_page_config(page_title="Airport Investment Agent", page_icon="✈️", layout="wide")
+
+# Wide markdown tables scroll inside their own column instead of spilling over the evidence panel.
+st.markdown("""<style>
+[data-testid="stColumn"] { min-width: 0; }
+.st-key-chatbox { height: calc(100vh - 250px) !important; min-height: 320px; }
+.block-container { padding-top: 2rem; padding-bottom: 1rem; }
+[data-testid="stChatMessage"] { min-width: 0; overflow: hidden; }
+[data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; font-size: 0.9rem; }
+[data-testid="stMarkdownContainer"] th, [data-testid="stMarkdownContainer"] td { white-space: nowrap; }
+</style>""", unsafe_allow_html=True)
 
 EXAMPLES = [
     "Which airports in New England are strong candidates for terminal expansion?",
@@ -42,11 +53,33 @@ def transcribe(audio_bytes: bytes) -> str | None:
 
 
 def ask(question: str) -> None:
+    """Queue a question; it is answered inside the chat column so progress shows in place."""
+    st.session_state.pending = question
+    st.rerun()
+
+
+def answer_pending() -> None:
+    """Run the agent with a live status box listing each model call and tool call as it happens."""
+    question = st.session_state.pop("pending")
     st.session_state.messages.append({"role": "user", "content": question})
-    with st.spinner("Calling tools…"):
-        a = agent.ask(question)
+    with st.chat_message("user"):
+        st.markdown(question)
+    with st.chat_message("assistant"):
+        with st.status("Working…", expanded=True) as status:
+            steps: list[str] = []
+
+            def progress(line: str) -> None:
+                steps.append(line)
+                status.update(label=line)
+                status.write(f"`{line}`" if line.startswith("Calling") else line)
+
+            a = agent.ask(question, progress)
+            tools_used = sum(s.startswith("Calling") for s in steps)
+            status.update(label=f"Done: {tools_used} tool call{'s' if tools_used != 1 else ''}",
+                          state="complete", expanded=False)
     st.session_state.messages.append({"role": "assistant", "content": a.text, "calls": a.tool_calls,
-                                      "note": a.note, "provider": a.provider})
+                                      "note": a.note, "provider": a.provider, "steps": steps})
+    st.rerun()
 
 
 # ---------- sidebar ----------
@@ -74,28 +107,39 @@ chat_col, side_col = st.columns([3, 2], gap="large")
 
 # ---------- chat ----------
 with chat_col:
-    for m in st.session_state.messages:
-        with st.chat_message(m["role"]):
-            st.markdown(m["content"])
-            if m.get("note"):
-                st.caption(f"⚠ {m['note']}")
-            if m.get("calls"):
-                st.caption("Tools: " + ", ".join(c["name"] for c in m["calls"]))
-    if not st.session_state.messages:
-        st.info("Ask about US airports: rank candidates in a region, compare congestion, long-haul share, "
-                "unmet demand, or how the score works. Follow-up questions keep the context.")
+    # Conversation scrolls inside a box sized to the window; the input stays visible below it.
+    with st.container(height=560, border=True, key="chatbox"):
+        if not st.session_state.messages and not st.session_state.get("pending"):
+            st.info("Ask about US airports: rank candidates in a region, compare congestion, long-haul share, "
+                    "unmet demand, or how the score works. Follow-up questions keep the context.")
+        for m in st.session_state.messages:
+            with st.chat_message(m["role"]):
+                if m.get("steps"):
+                    with st.expander(f"Steps: {sum(s.startswith('Calling') for s in m['steps'])} tool calls"):
+                        for s in m["steps"]:
+                            st.markdown(f"`{s}`" if s.startswith("Calling") else s)
+                st.markdown(m["content"])
+                if m.get("note"):
+                    st.caption(f"⚠ {m['note']}")
+        if st.session_state.get("pending"):
+            answer_pending()
 
-    audio = st.audio_input("Or ask by voice")
+    if prompt := st.chat_input("Ask a question or a follow-up…"):
+        ask(prompt)
+
+    audio = st.audio_input("Or ask by voice", label_visibility="collapsed")
     if audio is not None and st.session_state.get("last_audio") != audio.file_id:
         st.session_state.last_audio = audio.file_id
         text = transcribe(audio.getvalue())
         if text:
             ask(text)
-            st.rerun()
 
-    if prompt := st.chat_input("Ask a question or a follow-up…"):
-        ask(prompt)
-        st.rerun()
+    # Keep the newest message in view, like a chat app (same-origin script reaches the page).
+    components.html("""<script>
+      const box = window.parent.document.querySelector('.st-key-chatbox');
+      if (box) { const s = box.querySelector('[data-testid="stVerticalBlock"]')?.parentElement || box;
+                 [box, s].forEach(el => el.scrollTop = el.scrollHeight); }
+    </script>""", height=0)
 
 # ---------- evidence + leaderboard ----------
 with side_col:

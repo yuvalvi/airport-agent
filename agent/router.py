@@ -50,7 +50,7 @@ class Router:
                 return name
         return None
 
-    def answer(self, question: str) -> tuple[str, list[dict]]:
+    def answer(self, question: str, progress=lambda _: None) -> tuple[str, list[dict]]:
         airports = self._airports_in(question)
         region = self._region_in(question)
         intent = next((name for name, pat in INTENTS if re.search(pat, question, re.I)), None)
@@ -61,6 +61,7 @@ class Router:
         calls: list[dict] = []
 
         def run(name: str, **args) -> dict:
+            progress(f"Calling {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})")
             out = T.call_tool(name, args)
             calls.append({"name": name, "args": args, "result": out})
             return out

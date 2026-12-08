@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from typing import Callable
 
 from dotenv import load_dotenv
 
@@ -24,6 +25,17 @@ from .tools import SCHEMAS, call_tool
 load_dotenv()
 
 MAX_TOOL_ROUNDS = 6
+
+Progress = Callable[[str], None]  # receives short status lines, e.g. for a UI spinner
+
+
+def _noop(_: str) -> None:
+    pass
+
+
+def describe_call(name: str, args: dict) -> str:
+    inner = ", ".join(f"{k}={v!r}" for k, v in (args or {}).items())
+    return f"{name}({inner})"
 
 
 @dataclass
@@ -61,12 +73,12 @@ class GeminiProvider:
         )
         self.history: list = []
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, progress: Progress = _noop) -> Answer:
         t = self.types
         contents = self.history + [t.Content(role="user", parts=[t.Part.from_text(text=question)])]
         calls: list[dict] = []
         for _ in range(MAX_TOOL_ROUNDS):
-            resp = self._generate(contents)
+            resp = self._generate(contents, progress)
             contents.append(resp.candidates[0].content)  # keeps thought signatures for the next turn
             if not resp.function_calls:
                 self.history = contents
@@ -74,6 +86,7 @@ class GeminiProvider:
             parts = []
             for fc in resp.function_calls:
                 args = dict(fc.args or {})
+                progress(f"Calling {describe_call(fc.name, args)}")
                 result = call_tool(fc.name, args)
                 calls.append({"name": fc.name, "args": args, "result": result})
                 parts.append(t.Part.from_function_response(name=fc.name, response=result))
@@ -81,21 +94,24 @@ class GeminiProvider:
         self.history = contents
         return Answer("I needed too many tool calls to answer that; please narrow the question.", calls, self.name)
 
-    def _generate(self, contents: list):
-        """Try models in preference order; on overload (503) or quota (429) move to the next one.
+    def _generate(self, contents: list, progress: Progress = _noop):
+        """Try models in preference order; on overload, timeout or quota errors move to the next one.
         Starts from the preferred model every call, so a brief overload doesn't stick for the session."""
         from google.genai import errors
         for model in self.models:
+            progress(f"Asking {model}…")
             try:
                 resp = self.client.models.generate_content(model=model, contents=contents, config=self.config)
                 self.model = model  # stay on a model that works for the rest of the conversation
                 return resp
             except errors.APIError as e:
-                if e.code not in (429, 503) or model == self.models[-1]:
+                # 429 quota, 500/503 overloaded, 504 server deadline: worth trying another model
+                if e.code not in (429, 500, 503, 504) or model == self.models[-1]:
                     raise
+                progress(f"{model} unavailable ({e.code}); trying the next model")
 
 
-DEFAULT_GEMINI = "gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite"
+DEFAULT_GEMINI = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash"
 
 
 class ClaudeProvider:
@@ -111,10 +127,11 @@ class ClaudeProvider:
                       for s in SCHEMAS]
         self.history: list[dict] = []
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, progress: Progress = _noop) -> Answer:
         messages = self.history + [{"role": "user", "content": question}]
         calls: list[dict] = []
         for _ in range(MAX_TOOL_ROUNDS):
+            progress(f"Asking {self.model}…")
             resp = self.client.messages.create(model=self.model, max_tokens=2048, system=SYSTEM_PROMPT,
                                                tools=self.tools, messages=messages)
             messages.append({"role": "assistant", "content": resp.content})
@@ -124,6 +141,7 @@ class ClaudeProvider:
                 return Answer("".join(b.text for b in resp.content if b.type == "text"), calls, self.name)
             results = []
             for u in uses:
+                progress(f"Calling {describe_call(u.name, u.input)}")
                 result = call_tool(u.name, u.input)
                 calls.append({"name": u.name, "args": u.input, "result": result})
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": json.dumps(result)})
@@ -150,15 +168,16 @@ class Agent:
     def mode(self) -> str:
         return self.llm.name if self.llm else "none"
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, progress: Progress = _noop) -> Answer:
         if self.llm:
             try:
-                return self.llm.ask(question)
+                return self.llm.ask(question, progress)
             except Exception as e:
-                text, calls = self.router.answer(question)
+                progress(f"{self.llm.name} failed ({type(e).__name__}); answering in keyword mode")
+                text, calls = self.router.answer(question, progress)
                 return Answer(text, calls, "none", note=f"{self.llm.name} call failed ({type(e).__name__}: "
                                                         f"{str(e)[:160]}); answered in keyword mode.")
-        text, calls = self.router.answer(question)
+        text, calls = self.router.answer(question, progress)
         return Answer(text, calls, "none", note=self.setup_error)
 
 
