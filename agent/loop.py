@@ -44,8 +44,13 @@ class GeminiProvider:
         if not key:
             raise RuntimeError("GEMINI_API_KEY is empty in .env")
         self.types = types
-        self.client = genai.Client(api_key=key)
-        self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        # One short retry only: the library's default back-off waits minutes on free-tier limits.
+        # A busy model is better skipped for the next one in GEMINI_MODEL (see _generate).
+        self.client = genai.Client(api_key=key, http_options=types.HttpOptions(
+            timeout=60_000, retry_options=types.HttpRetryOptions(attempts=2, initial_delay=1, max_delay=4)))
+        # Comma-separated list: the first is preferred, the rest are tried when it is busy or rate-limited.
+        self.models = [m.strip() for m in os.getenv("GEMINI_MODEL", DEFAULT_GEMINI).split(",") if m.strip()]
+        self.model = self.models[0]
         decls = [types.FunctionDeclaration(name=s["name"], description=s["description"],
                                            parameters_json_schema=s["parameters"]) for s in SCHEMAS]
         self.config = types.GenerateContentConfig(
@@ -61,7 +66,7 @@ class GeminiProvider:
         contents = self.history + [t.Content(role="user", parts=[t.Part.from_text(text=question)])]
         calls: list[dict] = []
         for _ in range(MAX_TOOL_ROUNDS):
-            resp = self.client.models.generate_content(model=self.model, contents=contents, config=self.config)
+            resp = self._generate(contents)
             contents.append(resp.candidates[0].content)  # keeps thought signatures for the next turn
             if not resp.function_calls:
                 self.history = contents
@@ -75,6 +80,22 @@ class GeminiProvider:
             contents.append(t.Content(role="user", parts=parts))
         self.history = contents
         return Answer("I needed too many tool calls to answer that; please narrow the question.", calls, self.name)
+
+    def _generate(self, contents: list):
+        """Try models in preference order; on overload (503) or quota (429) move to the next one.
+        Starts from the preferred model every call, so a brief overload doesn't stick for the session."""
+        from google.genai import errors
+        for model in self.models:
+            try:
+                resp = self.client.models.generate_content(model=model, contents=contents, config=self.config)
+                self.model = model  # stay on a model that works for the rest of the conversation
+                return resp
+            except errors.APIError as e:
+                if e.code not in (429, 503) or model == self.models[-1]:
+                    raise
+
+
+DEFAULT_GEMINI = "gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite"
 
 
 class ClaudeProvider:
