@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -37,7 +38,8 @@ T100_FIELDS = [
     "AIRCRAFT_CONFIG", "CLASS",
 ]
 
-ONTIME_URL = "https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_{y}_{m}.zip"
+ONTIME_WORKERS = 6
+ONTIME_URL ="https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_{y}_{m}.zip"
 
 OURAIRPORTS = {
     "airports.csv": "https://davidmegginson.github.io/ourairports-data/airports.csv",
@@ -83,18 +85,23 @@ def fetch(client: httpx.Client, url: str, dest: Path, tries: int = 3) -> bool:
 
 
 def _stream(client: httpx.Client, url: str, dest: Path) -> bool:
+    """Download to dest.part, resuming a partial file with a Range request."""
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with client.stream("GET", url) as r:
+    have = tmp.stat().st_size if tmp.exists() else 0
+    headers = {"Range": f"bytes={have}-"} if have else {}
+    with client.stream("GET", url, headers=headers) as r:
         if r.status_code == 404:
             return False
+        if r.status_code == 416:  # partial file is already complete
+            tmp.replace(dest)
+            return True
         r.raise_for_status()
-        size = 0
-        with tmp.open("wb") as f:
-            for chunk in r.iter_bytes(1 << 20):
+        mode = "ab" if r.status_code == 206 else "wb"
+        with tmp.open(mode) as f:
+            for chunk in r.iter_bytes(1 << 16):
                 f.write(chunk)
-                size += len(chunk)
     tmp.replace(dest)
-    print(f"  saved  {dest.name} ({size / 1e6:.1f} MB)")
+    print(f"  saved  {dest.name} ({dest.stat().st_size / 1e6:.1f} MB)", flush=True)
     return True
 
 
@@ -167,10 +174,16 @@ def main() -> int:
                 fetch_t100_year(c, y, RAW / "t100" / f"t100_segment_{y}.zip")
 
         if args.only in (None, "ontime"):
-            print("BTS On-Time Performance (12 months)")
-            for y, m in months_back(WINDOW_END, 12):
+            # BTS throttles each connection to roughly 50 KB/s, so fetch months in parallel.
+            print(f"BTS On-Time Performance (12 months, {ONTIME_WORKERS} at a time)", flush=True)
+
+            def one(ym: tuple[int, int]) -> None:
+                y, m = ym
                 if not fetch(c, ONTIME_URL.format(y=y, m=m), RAW / "ontime" / f"ontime_{y}_{m:02d}.zip"):
-                    print(f"  missing ontime {y}-{m:02d} on BTS, skipped")
+                    print(f"  missing ontime {y}-{m:02d} on BTS, skipped", flush=True)
+
+            with ThreadPoolExecutor(ONTIME_WORKERS) as pool:
+                list(pool.map(one, months_back(WINDOW_END, 12)))
     print("done")
     return 0
 

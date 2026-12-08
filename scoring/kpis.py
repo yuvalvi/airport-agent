@@ -30,8 +30,9 @@ cur as (
            sum(passengers)  filter (where {pf})                    as pf_pax_12m,
            sum(departures_performed)                               as departures_12m,
            sum(departures_performed) filter (where {pf})           as pax_departures_12m,
-           sum(departures_scheduled) filter (where class = 'F')    as sched_f,
-           sum(departures_performed) filter (where class = 'F')    as perf_f,
+           -- only rows where the carrier reports both, else completion exceeds 100%
+           sum(departures_scheduled) filter (where class = 'F' and departures_scheduled > 0) as sched_f,
+           sum(departures_performed) filter (where class = 'F' and departures_scheduled > 0) as perf_f,
            sum(freight) / 2000.0                                   as freight_tons_12m
     from t where ym between $start and $end group by 1
 ),
@@ -89,7 +90,8 @@ def compute_kpis(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000) -
 
     df["load_factor"] = df.pf_pax_12m / df.seats_12m.replace(0, np.nan)
     df["pax_cagr_3y"] = np.where(df.pax_base > 0, (df.pax_12m / df.pax_base) ** (1 / 3) - 1, np.nan)
-    df["completion_rate"] = df.perf_f / df.sched_f.replace(0, np.nan)
+    # Extra sections can push flown above scheduled; cap at 100%.
+    df["completion_rate"] = (df.perf_f / df.sched_f.replace(0, np.nan)).clip(upper=1)
     # Airline operations only (T-100 departures x 2 for arrivals); excludes general aviation.
     df["ops_per_runway"] = 2 * df.departures_12m / df.runways.replace(0, np.nan)
     df["catchment_growth"] = df.catchment_pop / df.catchment_pop_2020.replace(0, np.nan) - 1
