@@ -183,7 +183,8 @@ def find_airports(query: str) -> dict:
         how = "matched code, city or airport name"
     hits = hits.sort_values("pax_12m", ascending=False)
     data = hits[["iata", "name", "city", "state", "hub", "pax_12m", "score"]].to_dict("records")
-    caveats = [f"Search: {how}.", "Only airports with 10,000+ departing passengers a year are included."]
+    caveats = [f"Search: {how}.", "Only airports with 10,000+ scheduled departing passengers a year are included "
+                                  "(charter-only and business-jet airports are not scored)."]
     if not data:
         caveats.append("No match. Try a state, a region name, or an IATA code.")
     return _envelope(data, [SRC_OURAIRPORTS, SRC_T100], caveats, regions_available=sorted(REGIONS))
@@ -194,7 +195,7 @@ def get_airport_profile(iata: str) -> dict:
     s = _scored()
     row = s[s.iata == iata.strip().upper()]
     if row.empty:
-        return _envelope(None, [], [f"{iata} is not a scored US airport (needs 10,000+ departing passengers)."])
+        return _envelope(None, [], [f"{iata} is not a scored US airport (needs 10,000+ scheduled departing passengers)."])
     r = _rows(row)[0]
     peers = int((s.hub == r["hub"]).sum())
     return _envelope(r, ALL_SOURCES, _caveats_for(row.iloc[0]), peer_group=f"{r['hub']} hubs ({peers} airports)",
@@ -213,7 +214,7 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
     if airports:
         codes, unknown = _resolve(airports)
         if unknown:
-            caveats.append(f"Not scored (unknown or under 10,000 passengers): {', '.join(unknown)}.")
+            caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
     elif region:
         states = _states_for(region)
         if not states:
@@ -351,6 +352,8 @@ def _caveats_for(r: pd.Series) -> list[str]:
         out.append(f"{r.iata}: feasibility penalty -{r.penalty:g} ({r.penalty_reason}) [curated assumption].")
     if pd.isna(r.get("ontime_months")):
         out.append(f"{r.iata}: no BTS on-time data (small carriers only); congestion uses runway use alone.")
+    if bool(r.get("new_service", False)):
+        out.append(f"{r.iata}: under 10,000 passengers 3 years ago, so growth is not rated (new or returning service).")
     if r.get("missing_kpis"):
         out.append(f"{r.iata}: missing KPIs {', '.join(r.missing_kpis)}; confidence {r.confidence}.")
     return out

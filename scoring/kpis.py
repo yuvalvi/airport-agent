@@ -15,6 +15,13 @@ from .db import Window, meta, window_from_latest
 # Passenger service: scheduled (F) or non-scheduled (L) passenger/cargo flights
 # flown by aircraft in passenger configuration (AIRCRAFT_CONFIG = 1).
 PASSENGER_FLIGHT = "class in ('F', 'L') and aircraft_config = 1"
+# Scheduled passenger service only: decides which airports are scored, so charter-only
+# fields (e.g. Scottsdale) and business-jet airports don't enter the ranking.
+SCHEDULED_PASSENGER = "class = 'F' and aircraft_config = 1"
+
+# Growth from a tiny base is noise (553 -> 78K passengers is "422%/yr"); below this
+# many passengers in the base year, growth is reported as missing ("new service").
+MIN_GROWTH_BASE = 10_000
 
 # FAA hub sizes by share of total US enplanements.
 HUB_THRESHOLDS = [(0.01, "large"), (0.0025, "medium"), (0.0005, "small"), (0.0, "nonhub")]
@@ -28,6 +35,7 @@ cur as (
            sum(passengers)                                         as pax_12m,
            sum(seats)       filter (where {pf})                    as seats_12m,
            sum(passengers)  filter (where {pf})                    as pf_pax_12m,
+           sum(passengers)  filter (where {sp})                    as sched_pax_12m,
            sum(departures_performed)                               as departures_12m,
            sum(departures_performed) filter (where {pf})           as pax_departures_12m,
            -- only rows where the carrier reports both, else completion exceeds 100%
@@ -76,20 +84,23 @@ def hub_size(share: float) -> str:
     return "nonhub"
 
 
-def compute_kpis(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000) -> pd.DataFrame:
-    """One row per US airport with at least min_passengers departing passengers in the window."""
+def compute_kpis(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000,
+                 min_growth_base: int = MIN_GROWTH_BASE) -> pd.DataFrame:
+    """One row per US airport with at least min_passengers scheduled departing passengers in the window."""
     w = window(con)
-    df = con.execute(KPI_SQL.format(pf=PASSENGER_FLIGHT), {
+    df = con.execute(KPI_SQL.format(pf=PASSENGER_FLIGHT, sp=SCHEDULED_PASSENGER), {
         "start": w.start, "end": w.end, "base_start": w.base_start, "base_end": w.base_end,
     }).df()
 
     total = df.pax_12m.sum()
     df["pax_share"] = df.pax_12m / total
-    df = df[df.pax_12m >= min_passengers].copy()
+    df = df[df.sched_pax_12m.fillna(0) >= min_passengers].copy()
     df["hub"] = df.pax_share.map(hub_size)
 
     df["load_factor"] = df.pf_pax_12m / df.seats_12m.replace(0, np.nan)
-    df["pax_cagr_3y"] = np.where(df.pax_base > 0, (df.pax_12m / df.pax_base) ** (1 / 3) - 1, np.nan)
+    ok_base = df.pax_base >= min_growth_base
+    df["new_service"] = ~ok_base  # too little traffic 3 years ago for a meaningful growth rate
+    df["pax_cagr_3y"] = np.where(ok_base, (df.pax_12m / df.pax_base) ** (1 / 3) - 1, np.nan)
     # Extra sections can push flown above scheduled; cap at 100%.
     df["completion_rate"] = (df.perf_f / df.sched_f.replace(0, np.nan)).clip(upper=1)
     # Airline operations only (T-100 departures x 2 for arrivals); excludes general aviation.

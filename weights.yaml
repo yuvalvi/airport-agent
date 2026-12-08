@@ -30,8 +30,9 @@ alternatives:
 # Scale is always compared nationally: returns grow with absolute traffic.
 peer_group: hub
 
-# Airports below this many departing passengers a year are not scored
+# Airports below this many *scheduled* departing passengers a year are not scored
 # (FAA's threshold for a primary commercial service airport is 10,000 enplanements).
+# Scheduled only, so charter-only and business-jet airports stay out of the ranking.
 min_passengers: 10000
 
 # Hand-curated hard constraints on expansion. Points subtracted from the score.
