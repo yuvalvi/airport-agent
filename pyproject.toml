@@ -1,7 +1,7 @@
 [project]
 name = "airport-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "AI agent that ranks US airports as renovation investment candidates"
 readme = "README.md"
 authors = [
     { email = "yuvalvi133@gmail.com" }
@@ -11,7 +11,6 @@ dependencies = [
     "duckdb>=2.0.1",
     "google-genai>=3.8.0",
     "httpx>=0.29.0",
-    "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "python-dotenv>=1.2.4",
@@ -19,19 +18,19 @@ dependencies = [
     "streamlit>=1.68.0",
 ]
 
-[project.scripts]
-airport-agent = "airport_agent:main"
-
 [project.optional-dependencies]
 claude = [
     "anthropic>=2.18.0",
 ]
 
-[build-system]
-requires = ["uv_build>=0.13.13,<0.14.0"]
-build-backend = "uv_build"
-
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.uv]
+package = false  # an application run from the repo root, not an installable library
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
