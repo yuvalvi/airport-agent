@@ -337,7 +337,7 @@ def explain_methodology() -> dict:
 
 def _caveats_for(r: pd.Series) -> list[str]:
     out = []
-    if r.get("penalty_reason"):
+    if isinstance(r.get("penalty_reason"), str) and r.get("penalty"):
         out.append(f"{r.iata}: feasibility penalty -{r.penalty:g} ({r.penalty_reason}) [curated assumption].")
     if pd.isna(r.get("ontime_months")):
         out.append(f"{r.iata}: no BTS on-time data (small carriers only); congestion uses runway use alone.")
