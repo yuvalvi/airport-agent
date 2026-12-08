@@ -23,7 +23,7 @@ def kpi_frame():
         "added_pax_3y": [1.5e6, 0.7e6, 0.0, 2.3e6],
         "avg_taxi_out": [20.0, 15.0, 10.0, 25.0],
         "del15_rate": [0.25, 0.20, 0.15, 0.30],
-        "cancel_rate": [0.03, 0.02, 0.01, 0.04],
+        "cancel_nas_rate": [0.03, 0.02, 0.01, 0.04],
         "ops_per_runway": [60000, 40000, 20000, 100000],
         "load_factor": [0.90, 0.85, 0.80, 0.84],
         "log_pax": np.log10([6e6, 5e6, 4e6, 40e6]),
@@ -93,7 +93,7 @@ def test_penalty_lowers_score_and_reason_is_kept():
 
 def test_confidence_drops_when_data_is_missing():
     df = kpi_frame()
-    df.loc[1, ["avg_taxi_out", "del15_rate", "cancel_rate", "ops_per_runway"]] = np.nan
+    df.loc[1, ["avg_taxi_out", "del15_rate", "cancel_nas_rate", "ops_per_runway"]] = np.nan
     df.loc[1, "catchment_growth"] = np.nan
     df.loc[2, "ontime_months"] = 3
     s = score_airports(None, config=Config(weights=EQUAL), kpis=df).set_index("iata")

@@ -71,7 +71,7 @@ STATE_NAMES = {
 ROW_COLS = [
     "iata", "name", "city", "state", "hub", "rank", "score", "tier_rank", "confidence",
     "pax_12m", "pax_cagr_3y", "added_pax_3y", "new_service", "load_factor", "avg_taxi_out", "del15_rate", "cancel_rate",
-    "ops_per_runway", "runways", "completion_rate", "catchment_growth", "penalty", "penalty_reason",
+    "cancel_nas_rate", "ops_per_runway", "runways", "completion_rate", "catchment_growth", "penalty", "penalty_reason",
     *[f"pct_{k}" for k in KPIS], "missing_kpis",
 ]
 
@@ -83,7 +83,8 @@ UNIT_NOTES = {
     "load_factor": "share of seats filled on passenger flights (0.85 = 85%)",
     "avg_taxi_out": "average minutes from gate to takeoff",
     "del15_rate": "share of departures 15+ minutes late",
-    "cancel_rate": "share of departures cancelled",
+    "cancel_rate": "share of departures cancelled, any cause (incl. weather); shown, not scored",
+    "cancel_nas_rate": "share of departures cancelled for airport/airspace (NAS) reasons; used in congestion",
     "ops_per_runway": "airline takeoffs + landings per open runway per year (excludes general aviation)",
     "catchment_growth": "population change within 60 miles since 2020 (0.03 = +3%)",
     "*_percentile_vs_peers": "percentile rank 0-100 vs peer group (same FAA hub size), NOT a percentage of anything; "
@@ -341,8 +342,9 @@ def explain_methodology() -> dict:
             "demand_growth": "Mean of two percentiles: 3-year CAGR of departing passengers vs hub-size peers, and "
                              "passengers added over 3 years vs all US airports (T-100). Not rated when the base "
                              "year had under 10,000 passengers.",
-            "congestion": "Mean percentile of avg taxi-out, % departures 15+ min late, cancellation rate "
-                          "(BTS on-time) and airline ops per runway.",
+            "congestion": "Mean percentile of avg taxi-out, % departures 15+ min late, NAS (airport/airspace) "
+                          "cancellation rate (BTS on-time; weather and airline cancellations excluded) and "
+                          "airline ops per runway.",
             "capacity_utilization": "Load factor: passengers / seats on passenger flights.",
             "scale": "log10 of annual departing passengers, compared nationally.",
             "catchment_growth": "Population change within 60 miles since 2020 (Census county estimates).",

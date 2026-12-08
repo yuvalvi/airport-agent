@@ -160,7 +160,8 @@ def fmt_compare(out: dict) -> str:
     head = "| Metric | " + " | ".join(r["iata"] for r in rows) + " |"
     sep = "|---|" + "---|" * len(rows)
     metrics = [("Passengers (12 mo)", "pax_12m", num), ("Avg taxi-out", "avg_taxi_out", mins),
-               ("Departures 15+ min late", "del15_rate", pct), ("Cancelled", "cancel_rate", lambda x: pct(x, 2)),
+               ("Departures 15+ min late", "del15_rate", pct), ("Cancelled (any cause)", "cancel_rate", lambda x: pct(x, 2)),
+               ("Cancelled (airport/airspace)", "cancel_nas_rate", lambda x: pct(x, 2)),
                ("Airline ops per runway", "ops_per_runway", num), ("Runways", "runways", num),
                ("Load factor", "load_factor", lambda x: pct(x, 0)), ("Congestion pct vs peers", "congestion_percentile_vs_peers", lambda x: "n/a" if x is None else f"{x:.0f}"),
                ("Investment score", "score", lambda x: f"{x:.0f}"), ("Hub size", "hub", str)]
@@ -174,7 +175,7 @@ def fmt_compare(out: dict) -> str:
 def congestion_verdict(rows: list[dict]) -> str:
     """Say which airport leads each congestion signal; they often disagree."""
     signals = [("avg_taxi_out", "taxi-out time"), ("del15_rate", "share of late departures"),
-               ("cancel_rate", "cancellations"), ("ops_per_runway", "flights per runway"),
+               ("cancel_nas_rate", "airport/airspace cancellations"), ("ops_per_runway", "flights per runway"),
                ("congestion_percentile_vs_peers", "congestion relative to its peer group")]
     leaders: dict[str, list[str]] = {}
     for key, label in signals:

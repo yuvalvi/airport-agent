@@ -26,7 +26,8 @@ KPIS = ["demand_growth", "congestion", "capacity_utilization", "scale", "catchme
 # Raw columns behind each KPI. Congestion averages the percentiles of its parts.
 KPI_COLUMNS = {
     "demand_growth": ["pax_cagr_3y", "added_pax_3y"],  # rate vs peers + absolute passengers added, national
-    "congestion": ["avg_taxi_out", "del15_rate", "cancel_rate", "ops_per_runway"],
+    # NAS cancellations only (airport/airspace capacity), not weather, carrier or security ones.
+    "congestion": ["avg_taxi_out", "del15_rate", "cancel_nas_rate", "ops_per_runway"],
     "capacity_utilization": ["load_factor"],
     "scale": ["log_pax"],
     "catchment_growth": ["catchment_growth"],
