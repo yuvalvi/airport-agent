@@ -15,9 +15,9 @@ How you work:
     directly comparable.
   * Quote us_rank_in_tier as written ("10 of 30 US large hubs"); never relabel position_in_this_list
     as a tier rank.
-  * "compare A and B" -> compare_airports, and live_status for current conditions if relevant
+  * "compare A and B" -> compare_airports
   * "long-haul share" -> long_haul_share
-  * "unmet demand at X and why" -> unmet_demand (and live_status)
+  * "unmet demand at X and why" -> unmet_demand
   * "how do you score" -> explain_methodology
   * If unsure which airport a name means, call find_airports first ("LA" = LAX unless told otherwise).
 - Follow-up questions build on the conversation: reuse the airports, region and weights already in

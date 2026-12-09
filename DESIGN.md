@@ -14,7 +14,7 @@ I read "profitable renovation" as **strong, growing demand pressing against limi
                  batch, once                                           at question time
 BTS T-100 ─┐                                                    ┌──────────────────────────┐
 BTS On-Time├─► etl/download.py ─► etl/build_db.py ─► DuckDB ──► │ scoring/  (KPIs, score)  │
-OurAirports│                                                    │ agent/tools.py (9 tools) │◄── FAA NAS Status (live)
+OurAirports│                                                    │ agent/tools.py (8 tools) │
 Census    ─┘                                                    └────────────┬─────────────┘
                                                                              │ JSON: data, source, as_of, caveats
                                                                             LLM (Gemini)
@@ -22,9 +22,9 @@ Census    ─┘                                                    └───
                                                                   app.py (Streamlit chat, voice)
 ```
 
-- **Data layer.** Public datasets are downloaded once and loaded into a single DuckDB file. BTS publishes these as bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Data that changes minute to minute (FAA delay programs, closures) is fetched live.
+- **Data layer.** Public datasets are downloaded once and loaded into a single DuckDB file. BTS publishes these as bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Nothing is fetched live: every answer comes from the database, so it can be reproduced. Live FAA delay status was left out on purpose: today's delays say nothing about whether a renovation pays off.
 - **Scoring layer.** Pure Python and SQL. Same inputs, same outputs; unit-tested.
-- **Tool layer.** Nine functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
+- **Tool layer.** Eight functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
 - **Agent layer.** A tool-calling loop with conversation memory. The model is Gemini (free tier); the tool schemas are provider-neutral, so another model would be one small class. If no model is available, the chat says so and how to fix it; it does not guess.
 - **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, and voice input. Custom weights are set by asking the agent ("weight growth more").
 
@@ -36,7 +36,6 @@ Census    ─┘                                                    └───
 | BTS Reporting Carrier On-Time Performance | Taxi-out, delays, cancellations | Same 12 months |
 | OurAirports | Codes, location, state, runways | Current |
 | Census county population estimates + county centroids | Population within 60 miles | 2020 vs 2025 |
-| FAA NAS Status (live) | Current delay programs, ground stops, closures | Now |
 
 Deliberate substitutions: FAA's annual enplanement spreadsheets and ATADS operations counts have no stable programmatic download, so hub size is computed from T-100 passengers using FAA's own thresholds (≥1% of US passengers = large hub, 0.25–1% medium, 0.05–0.25% small), and operations per runway use T-100 airline departures. The trade-off: general aviation and military operations are not counted.
 
@@ -56,7 +55,7 @@ In short: code computes every number; the LLM understands the question, picks to
 
 → **[docs/tradeoffs.md](docs/tradeoffs.md)**
 
-In short: batch data over live fetching, peer percentiles over absolute values, a transparent weighted sum over a fitted model, a free swappable LLM, Streamlit over a custom front end, and honest proxies for unmet demand.
+In short: database-only data (no live calls), peer percentiles over absolute values, a transparent weighted sum over a fitted model, a free swappable LLM, Streamlit over a custom front end, and honest proxies for unmet demand.
 
 ## 7. Limitations and next steps
 

@@ -33,15 +33,15 @@ If the model is unavailable (no key, quota used up, network), the app says so in
 
 ```
 Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB ──► scoring/ (KPIs + score) ──► agent/tools.py ◄──► LLM ◄──► app.py (chat)
-                                                                                          ▲
-                                                         FAA NAS Status (live) ───────────┘
 ```
+
+Every answer comes from the database built once by the ETL; nothing is fetched live at question time.
 
 | Layer | Files | What it does |
 |---|---|---|
 | Data | `etl/` | Downloads BTS T-100 Segment (5 years), BTS On-Time Performance (12 months), OurAirports, Census county population; builds `data/airports.duckdb` |
 | Scoring | `scoring/`, `weights.yaml` | Five KPIs → peer-group percentiles → weighted Investment Opportunity Score (0-100), feasibility penalties, confidence, sensitivity check |
-| Tools | `agent/tools.py`, `agent/live.py` | 9 functions the model can call; each returns data + sources + data period + caveats |
+| Tools | `agent/tools.py` | 8 functions the model can call; each returns data + sources + data period + caveats |
 | Agent | `agent/loop.py`, `agent/prompts.py`, `agent/grounding.py` | Gemini tool-calling loop with conversation memory; every figure in an answer is checked against tool output |
 | UI | `app.py` | Chat with voice input and an evidence panel for the last answer |
 
@@ -70,4 +70,3 @@ uv run python -m tests.eval_questions                    # the exam questions en
 - BTS Reporting Carrier On-Time Performance: [transtats.bts.gov](https://www.transtats.bts.gov/PREZIP/)
 - OurAirports: [ourairports.com/data](https://ourairports.com/data/)
 - US Census county population estimates and gazetteer: [census.gov](https://www.census.gov/programs-surveys/popest.html)
-- FAA NAS Status (live): [nasstatus.faa.gov](https://nasstatus.faa.gov/)

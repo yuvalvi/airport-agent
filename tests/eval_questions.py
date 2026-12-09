@@ -40,7 +40,7 @@ SCRIPT = [
     ("What about passenger flights only?",
      set(), [r"2\.7\d*\s*%"]),
     ("What is the unmet flight demand in SFO airport and why?",
-     {"unmet_demand"}, [r"(?i)load factor", r"(?i)proxy|proxies|indicator"]),
+     {"unmet_demand"}, [r"(?i)load factor", r"(?i)prox(y|ies|ied)|indicator"]),
     ("How do you calculate the investment score?",
      {"explain_methodology"}, [r"(?i)percentile", r"(?i)weight"]),
     ("Should we put the money into Boston or Bradley?",

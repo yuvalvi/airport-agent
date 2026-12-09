@@ -19,13 +19,10 @@ from scoring.db import default_connection, meta
 from scoring.kpis import CODE_ALIASES, compute_kpis, current_code, full_routes, long_haul_share as _long_haul
 from scoring.rank import KPIS, load_config, rank_subset, score_airports, sensitivity_note
 
-from .live import airport_status
-
 SRC_T100 = "BTS T-100 Segment, all carriers (transtats.bts.gov)"
 SRC_ONTIME = "BTS Reporting Carrier On-Time Performance (transtats.bts.gov)"
 SRC_OURAIRPORTS = "OurAirports airports and runways (ourairports.com)"
 SRC_CENSUS = "US Census county population estimates (census.gov)"
-SRC_FAA = "FAA NAS Status, live (nasstatus.faa.gov)"
 ALL_SOURCES = [SRC_T100, SRC_ONTIME, SRC_OURAIRPORTS, SRC_CENSUS]
 
 # Census divisions plus common names analysts use.
@@ -307,7 +304,7 @@ def shortlist_across_tiers(airports: list[str] | None = None, region: str | None
         sub = sub[sub["rank"] <= max(1, int(per_tier))]
     if sub.empty:
         return _envelope(None, [], caveats + ["No scored airports to shortlist."])
-    sub = sub.assign(seat_gap=(sub.pf_pax_12m / 0.80 - sub.seats_12m).clip(lower=0))
+    sub = sub.assign(seat_gap=(sub.pf_pax_12m / 0.80 - sub.seats_12m).clip(lower=0).round())  # whole seats
     for m in CROSS_TIER_MEASURES:
         sub[f"shortlist_rank_by_{m}"] = sub[m].rank(ascending=False, method="min", na_option="bottom").astype(int)
     sub = sub.sort_values(f"shortlist_rank_by_{measure}")
@@ -415,15 +412,6 @@ def unmet_demand(iata: str, target_load_factor: float = 0.80) -> dict:
     return _envelope(data, ALL_SOURCES, caveats)
 
 
-def live_status(iata: str) -> dict:
-    """Current FAA delays, ground stops and closures for an airport (live, not historical)."""
-    d = airport_status(iata)
-    caveats = ["Live snapshot of this moment; says nothing about typical conditions."]
-    if d.get("events"):
-        caveats.append("Closure notices (NOTAMs) can be routine, e.g. nightly curfews or limits on private aircraft.")
-    return _clean({"data": d, "source": [SRC_FAA], "as_of": d.get("updated", "now"), "caveats": caveats})
-
-
 def explain_methodology() -> dict:
     """How the Investment Opportunity Score is built: KPIs, weights, peer groups, penalties, confidence."""
     cfg = load_config()
@@ -478,7 +466,7 @@ def _caveats_for(r: pd.Series) -> list[str]:
 
 TOOLS: dict[str, Callable[..., dict]] = {f.__name__: f for f in [
     find_airports, get_airport_profile, rank_airports, shortlist_across_tiers, compare_airports,
-    long_haul_share, unmet_demand, live_status, explain_methodology,
+    long_haul_share, unmet_demand, explain_methodology,
 ]}
 
 _CODE = {"type": "string", "description": "IATA airport code, e.g. SFO"}
@@ -516,8 +504,6 @@ SCHEMAS: list[dict] = [
      "parameters": {"type": "object", "properties": {
          "iata": _CODE, "target_load_factor": {"type": "number", "description": "Default 0.80"}},
          "required": ["iata"]}},
-    {"name": "live_status", "description": live_status.__doc__,
-     "parameters": {"type": "object", "properties": {"iata": _CODE}, "required": ["iata"]}},
     {"name": "explain_methodology", "description": explain_methodology.__doc__,
      "parameters": {"type": "object", "properties": {}}},
 ]
