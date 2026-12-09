@@ -104,7 +104,7 @@ def answer_pending() -> None:
 # ---------- sidebar ----------
 with st.sidebar:
     st.header("Airport Investment Agent")
-    mode_label = {"gemini": "Gemini (free tier)", "claude": "Claude", "none": "Keyword mode (no AI)"}[agent.mode]
+    mode_label = {"gemini": "Gemini (free tier)", "claude": "Claude", "unavailable": "Not configured"}[agent.mode]
     st.markdown(f"**Model:** {mode_label}")
     if agent.setup_error:
         st.caption(agent.setup_error)

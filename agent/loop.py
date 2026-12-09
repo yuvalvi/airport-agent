@@ -3,10 +3,9 @@
 LLM_PROVIDER in .env picks the model:
   gemini  Google Gemini via google-genai (free tier)          default
   claude  Anthropic Claude via anthropic (paid)               optional extra
-  none    keyword router, no AI (agent/router.py)
 
-If the model call fails (no key, quota exhausted, network), the agent answers
-with the keyword router instead and says so, so a demo never dead-ends.
+If no model is configured (missing key or package) or a call fails (quota, network),
+the agent says so plainly in the chat instead of guessing; the app keeps running.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from dotenv import load_dotenv
 
 from .grounding import check
 from .prompts import SYSTEM_PROMPT
-from .router import Router
 from .tools import SCHEMAS, call_tool
 
 load_dotenv()
@@ -44,7 +42,7 @@ class Answer:
     text: str
     tool_calls: list[dict] = field(default_factory=list)  # {"name", "args", "result"}
     provider: str = ""
-    note: str | None = None  # e.g. "fell back to keyword mode: quota exceeded"
+    note: str | None = None  # e.g. "Corrected 1 figure(s) that matched no tool result."
 
 
 class GeminiProvider:
@@ -167,33 +165,33 @@ class Agent:
 
     def __init__(self, provider: str | None = None) -> None:
         self.requested = (provider or os.getenv("LLM_PROVIDER", "gemini")).strip().lower()
-        self.router = Router()
         self.llm = None
         self.setup_error: str | None = None
         self.seen: list = []  # tool results and arguments so far, for the grounding check
         if self.requested in ("gemini", "claude"):
             try:
                 self.llm = GeminiProvider() if self.requested == "gemini" else ClaudeProvider()
-            except Exception as e:  # missing key or package: run keyword mode instead
-                self.setup_error = f"{self.requested} unavailable ({e}); using keyword mode."
+            except Exception as e:  # missing key or package: the chat explains how to fix it
+                self.setup_error = f"{self.requested} unavailable: {e}."
+        else:
+            self.setup_error = f"Unknown LLM_PROVIDER '{self.requested}'; use gemini or claude."
 
     @property
     def mode(self) -> str:
-        return self.llm.name if self.llm else "none"
+        return self.llm.name if self.llm else "unavailable"
 
     def ask(self, question: str, progress: Progress = _noop) -> Answer:
-        if self.llm:
-            try:
-                a = self.llm.ask(question, progress)
-                self.seen += [x for c in a.tool_calls for x in (c["result"], c["args"])]
-                return self._grounded(a, question, progress)
-            except Exception as e:
-                progress(f"{self.llm.name} failed ({type(e).__name__}); answering in keyword mode")
-                text, calls = self.router.answer(question, progress)
-                return Answer(text, calls, "none", note=f"{self.llm.name} call failed ({type(e).__name__}: "
-                                                        f"{str(e)[:160]}); answered in keyword mode.")
-        text, calls = self.router.answer(question, progress)
-        return Answer(text, calls, "none", note=self.setup_error)
+        if not self.llm:
+            return Answer(f"No model is configured, so I can't answer yet. {self.setup_error} "
+                          "Add a free key from Google AI Studio as GEMINI_API_KEY in .env and restart the app.",
+                          provider="unavailable")
+        try:
+            a = self.llm.ask(question, progress)
+        except Exception as e:  # quota, network or server error: say so, don't guess
+            return Answer(f"The model is unavailable right now ({type(e).__name__}: {str(e)[:160]}). "
+                          "Please try again in a minute.", provider=self.llm.name)
+        self.seen += [x for c in a.tool_calls for x in (c["result"], c["args"])]
+        return self._grounded(a, question, progress)
 
     def _grounded(self, a: Answer, question: str, progress: Progress) -> Answer:
         g = check(a.text, self.seen, question=question)

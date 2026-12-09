@@ -17,7 +17,7 @@ BTS On-Time├─► etl/download.py ─► etl/build_db.py ─► DuckDB ──
 OurAirports│                                                    │ agent/tools.py (9 tools) │◄── FAA NAS Status (live)
 Census    ─┘                                                    └────────────┬─────────────┘
                                                                              │ JSON: data, source, as_of, caveats
-                                                            LLM (Gemini / Claude) or keyword router
+                                                                          LLM (Gemini / Claude)
                                                                              │
                                                                   app.py (Streamlit chat, voice)
 ```
@@ -25,8 +25,8 @@ Census    ─┘                                                    └───
 - **Data layer.** Public datasets are downloaded once and loaded into a single DuckDB file. BTS publishes these as bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Data that changes minute to minute (FAA delay programs, closures) is fetched live.
 - **Scoring layer.** Pure Python and SQL. Same inputs, same outputs; unit-tested.
 - **Tool layer.** Nine functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
-- **Agent layer.** A tool-calling loop with conversation memory. The provider is a setting: Gemini (free tier, default), Claude (paid), or `none`, a keyword router that calls the same tools without any model.
-- **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, a leaderboard with weight sliders, and voice input.
+- **Agent layer.** A tool-calling loop with conversation memory. The provider is a setting: Gemini (free tier, default) or Claude (paid). If no model is available, the chat says so and how to fix it; it does not guess.
+- **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, a collapsed "Try your own weights" leaderboard that runs the scoring without any model, and voice input.
 
 ## 3. Data
 

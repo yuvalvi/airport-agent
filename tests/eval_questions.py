@@ -1,7 +1,7 @@
 """End-to-end evaluation: the four exam questions plus follow-ups, through the configured agent.
 
-Run:  uv run python -m tests.eval_questions [--provider gemini|claude|none]
-Writes docs/eval_results.md with each answer, the tools called and any fallback note.
+Run:  uv run python -m tests.eval_questions [--provider gemini|claude]
+Writes docs/eval_results.md with each answer, the tools called and any grounding note.
 
 Each question is checked three ways:
   tools     the expected tools were called

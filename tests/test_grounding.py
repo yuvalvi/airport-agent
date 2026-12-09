@@ -45,7 +45,7 @@ def test_agent_repairs_ungrounded_figures_once():
                 return Answer("LAX taxi-out is 21.9 min.", [{"name": "t", "args": {}, "result": {"taxi": 18.19}}], "fake")
             return Answer("LAX taxi-out is 18.2 min.", [], "fake")
 
-    agent = Agent(provider="none")
+    agent = Agent(provider="gemini")
     agent.llm = Fake()
     a = agent.ask("Compare LAX taxi-out")
     assert a.text == "LAX taxi-out is 18.2 min."

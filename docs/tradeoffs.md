@@ -16,5 +16,5 @@ Part of the [design document](../DESIGN.md).
 - **Batch data plus live calls.** BTS publishes bulk monthly files, not a query API, and ranking needs every airport (for the percentiles). Fetching per question would download the same files more slowly.
 - **Percentiles within peers.** Because the score is relative, rankings are shown per hub tier. Absolute size comes back in where it is comparable: choosing one airport across tiers orders the tier leaders by passengers added (or seat gap, or passengers), and says when the measures disagree.
 - **Weighted sum.** There is no labeled "profitable renovation" outcome to train on. The sensitivity check exposes how much the ranking depends on the weights, and backtesting against airports that did expand is the next step for calibrating them.
-- **Provider.** Gemini's free tier keeps the project free; Claude is one setting away; the keyword mode keeps it working with no key at all.
+- **Provider.** Gemini's free tier keeps the project free; Claude is one setting away. An earlier keyword-routing mode (no model) was removed: it handled only the phrasings it was written for, and a clear "add a key" message is more honest than a brittle fallback.
 - **Unmet demand.** True demand (searches, turned-away bookings) isn't public; load factors, delays and a seat gap stand in for it.
