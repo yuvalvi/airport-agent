@@ -77,3 +77,21 @@ def test_unknown_inputs_return_errors_not_exceptions(tools):
     assert "error" in tools.call_tool("nope", {})
     assert "error" in tools.call_tool("get_airport_profile", {"bogus": 1})
     assert tools.rank_airports(region="Atlantis")["data"] is None
+
+
+def test_routes_into_a_renamed_airport_are_not_split(tools):
+    from scoring.db import default_connection
+    from scoring.kpis import full_routes
+    dests = full_routes(default_connection(), "EWR", limit=500).dest.tolist()
+    assert "PBI" not in dests
+
+
+def test_tier_rank_is_text_with_tier_size(tools):
+    r = tools.get_airport_profile("BOS")["data"]
+    assert r["us_rank_in_tier"].endswith("US large hubs") and " of " in r["us_rank_in_tier"]
+
+
+def test_shortlist_has_no_scores_and_covers_nonhub_only_regions(tools):
+    d = tools.shortlist_across_tiers(region="New England")["data"]
+    assert all("score" not in r for r in d["candidates"])
+    assert tools.shortlist_across_tiers(region="Delaware")["data"]["pick"] == "ILG"

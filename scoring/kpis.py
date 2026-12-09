@@ -166,8 +166,8 @@ def long_haul_share(con: duckdb.DuckDBPyConnection, iata: str, threshold_mi: int
         from t100 where list_contains($codes, origin) and year * 100 + month between $start and $end
     """, {"t": threshold_mi, "codes": codes, "start": w.start, "end": w.end}).fetchone()
     deps, lh, p_deps, p_lh, cargo, pax, lh_pax = (x or 0 for x in row)
-    top = con.execute("""
-        select dest, sum(departures_performed)::int as departures, max(distance)::int as miles,
+    top = con.execute(f"""
+        select {_remap('dest')} as dest, sum(departures_performed)::int as departures, max(distance)::int as miles,
                sum(passengers)::int as passengers
         from t100 where list_contains($codes, origin) and distance >= $t and year * 100 + month between $start and $end
         group by 1 order by 2 desc limit 5
@@ -190,7 +190,7 @@ def full_routes(con: duckdb.DuckDBPyConnection, iata: str, min_departures: int =
     """Busiest routes from iata ranked by load factor: where planes are fullest."""
     w = window(con)
     return con.execute(f"""
-        select dest, sum(departures_performed)::int as departures, sum(seats)::int as seats,
+        select {_remap('dest')} as dest, sum(departures_performed)::int as departures, sum(seats)::int as seats,
                sum(passengers)::int as passengers, sum(passengers) / sum(seats) as load_factor
         from t100
         where list_contains($codes, origin) and {PASSENGER_FLIGHT} and year * 100 + month between $start and $end

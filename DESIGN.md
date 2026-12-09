@@ -65,3 +65,5 @@ In short: batch data over live fetching, peer percentiles over absolute values, 
 - Add fares (BTS DB1B) as a demand-strength signal: high fares on full routes indicate unmet demand.
 - Replace the 60-mile radius with drive-time catchments, and split overlapping catchments (e.g. LAX/SNA/BUR).
 - Backtest the score against airports that did expand, to calibrate the weights.
+- Add 2019 traffic as a pre-pandemic baseline, so growth separates recovery from new demand (ORD's +7.1M is likely partly recovery).
+- The cross-tier pick is size-led by design; an analyst who wants the score to weigh more can shortlist fewer airports per tier or pick the seat-gap measure.

@@ -203,7 +203,7 @@ with side_col, st.container(key="sidepanel"):
             if rows:
                 for tier in dict.fromkeys(r["hub"] for r in rows):  # tiers in ranked order
                     table = [f"| {tier.capitalize()} | Score | Pax |", "|---|---|---|"]
-                    table += [f"| {r['rank_in_this_answer_within_tier']}. {r['iata']} | {r['score']:.0f} | "
+                    table += [f"| {r['position_in_this_list']}. {r['iata']} | {r['score']:.0f} | "
                               f"{r['pax_12m'] / 1e6:.1f}M |" for r in rows if r["hub"] == tier]
                     st.markdown("\n".join(table))
                 st.caption("Top 5 per hub tier. Scores compare an airport only with its own tier.")

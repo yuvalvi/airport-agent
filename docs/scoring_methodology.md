@@ -47,6 +47,13 @@ An investor's first question is often "which one?" (or "Boston or Bradley?"). Sc
 
 The tool reports the pick under each measure and whether they agree. Nationally they don't: ORD leads on passengers added (+7.1M) and DFW on the seat gap (1.1M seats), and the answer says so. For Boston or Bradley, BOS wins on every measure. The rule is an assumption, stated in every answer that uses it; T-100 counts connecting passengers, which inflates connecting hubs such as DFW and ATL.
 
+**Known limits of the pick:**
+
+- **It is size-led by design.** Among each tier's leaders, the biggest absolute opportunity wins, so the pick is the region's large hub in 13 of 14 regions. That matches the question an investor asks ("where does the money serve the most passengers?"). Gating the shortlist on national tier rank would make the score count more, but would drop BOS (#10 of 30 large hubs) from New England, a worse answer.
+- **Passengers added may include pandemic recovery.** Growth is measured against Sep 2022 – Aug 2023. ORD's +7.1M leads the country but its seat gap is 0 (its planes aren't full), which suggests recovery more than unmet demand. Without 2019 data the two can't be separated, so the answer reports the seat-gap pick (DFW) alongside and the tool states the caveat.
+- **The score is not shown in the shortlist**, only each airport's US rank in its tier ("10 of 30 US large hubs"), so an answer can't compare scores across tiers.
+- **Same-tier choices** ("BOS or JFK") use the normal ranking instead: their scores are directly comparable.
+
 ## Data fix: airport code changes
 
 Palm Beach International changed its code from PBI to DJT during the data window. BTS kept PBI for 11 of 12 months, and OurAirports lists only DJT, so the join silently dropped a 4M-passenger medium hub. `CODE_ALIASES` in `scoring/kpis.py` maps retired codes to current ones before aggregating; the old code still works in questions, and a test fails if any T-100 origin with 10K+ scheduled passengers joins no airport.

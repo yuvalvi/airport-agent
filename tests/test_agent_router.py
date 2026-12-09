@@ -54,3 +54,9 @@ def test_missing_key_falls_back_without_crashing(monkeypatch):
     a = Agent(provider="gemini")
     assert a.mode == "none" and "GEMINI_API_KEY" in (a.setup_error or "")
     assert a.ask("Compare BOS and PVD").tool_calls
+
+
+def test_same_tier_choice_uses_the_ranking(agent):
+    a = agent.ask("Should we put the money into BOS or JFK?")
+    assert [c["name"] for c in a.tool_calls] == ["rank_airports"]
+    assert "BOS and JFK" in a.text

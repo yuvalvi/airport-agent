@@ -42,6 +42,11 @@ class Router:
                   if T.current_code(m.group()) in known]
         return list(dict.fromkeys(code for _, code in sorted(found)))
 
+    @staticmethod
+    def _hub(code: str) -> str:
+        s = T._scored()
+        return s.loc[s.iata == code, "hub"].iloc[0]
+
     def _region_in(self, text: str) -> str | None:
         low = text.lower()
         for name in sorted(T.REGIONS, key=len, reverse=True):
@@ -58,6 +63,8 @@ class Router:
         intent = next((name for name, pat in INTENTS if re.search(pat, question, re.I)), None)
         if len(airports) >= 2 and re.search(r"\bor\b", question) and intent in (None, "rank"):
             intent = "pick"  # "Boston or Bradley?" is a choice, not a comparison
+        if intent == "pick" and len(airports) >= 2 and len({self._hub(c) for c in airports}) == 1:
+            intent = "rank_listed"  # same tier: scores are comparable, so the normal ranking answers it
         follow_up = not airports and not region
         if follow_up:  # "what about ...?": reuse the airports, region and topic in play
             airports, region = self.last_airports, self.last_region
@@ -83,6 +90,8 @@ class Router:
                             region)
             if pick:
                 text = f"Re-ranked with the **{pick.replace('_', '-')}** weighting {weights}.\n\n" + text
+        elif intent == "rank_listed":
+            text = fmt_rank(run("rank_airports", airports=airports[:6], top_n=6), " and ".join(airports[:6]))
         elif intent == "pick":
             args = {"airports": airports[:6]} if len(airports) >= 2 else {"region": region} if region else {}
             text = fmt_shortlist(run("shortlist_across_tiers", **args))
@@ -133,7 +142,8 @@ def fmt_rank(out: dict, region: str) -> str:
     rows = out["data"] or []
     if not rows:
         return "No airports to rank. " + " ".join(out["caveats"])
-    lines = [f"**Renovation candidates in {region.title()}, by hub tier** ({out.get('total_ranked')} scored). "
+    label = region if any(ch.isupper() for ch in region) else region.title()  # keep "BOS and JFK" as typed
+    lines = [f"**Renovation candidates in {label}, by hub tier** ({out.get('total_ranked')} scored). "
              "Scores compare each airport with its own tier, so read them within a tier.", ""]
     leaders = []
     for tier in ("large", "medium", "small", "nonhub"):
@@ -144,7 +154,7 @@ def fmt_rank(out: dict, region: str) -> str:
                   "| # | Airport | Score | Passengers | Added (3 yr) | Growth/yr | Load factor | Taxi-out | Confidence |",
                   "|---|---|---|---|---|---|---|---|---|"]
         for r in tier_rows:
-            lines.append(f"| {r['rank_in_this_answer_within_tier']} | {r['iata']} {r['name']} | {r['score']:.0f} | "
+            lines.append(f"| {r['position_in_this_list']} | {r['iata']} {r['name']} | {r['score']:.0f} | "
                          f"{num(r['pax_12m'])} | {num(r['added_pax_3y'])} | {pct(r['pax_cagr_3y'])} | "
                          f"{pct(r['load_factor'], 0)} | {mins(r['avg_taxi_out'])} | {r['confidence']} |")
         lines.append("")
@@ -162,10 +172,10 @@ def fmt_shortlist(out: dict) -> str:
         return " ".join(out["caveats"])
     m = d["measure"]
     lines = [f"**Pick: {d['pick']}.** {d['rule']}", "",
-             "| Airport | Tier | Score (tier rank) | Passengers | Added (3 yr) | Seat gap | Rank by added |",
+             "| Airport | Tier | US rank in tier | Passengers | Added (3 yr) | Seat gap | Rank by added |",
              "|---|---|---|---|---|---|---|"]
     for r in d["candidates"]:
-        lines.append(f"| {r['iata']} {r['name']} | {r['hub']} | {r['score']:.0f} (#{r['us_rank_within_hub_tier_1_is_best']}) | "
+        lines.append(f"| {r['iata']} {r['name']} | {r['hub']} | {r['us_rank_in_tier']} | "
                      f"{num(r['pax_12m'])} | {num(r['added_pax_3y'])} | {num(r['seat_gap'])} | "
                      f"{r['shortlist_rank_by_added_pax_3y']} |")
     alt = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in d["pick_by_measure"].items())
@@ -252,7 +262,7 @@ def fmt_profile(out: dict) -> str:
     if not r:
         return " ".join(out["caveats"])
     return (f"**{r['iata']} {r['name']}** ({r['city']}, {r['state']}; {r['hub']} hub): score **{r['score']:.0f}**, "
-            f"#{r['us_rank_within_hub_tier_1_is_best']} among US {r['hub']} hubs, confidence {r['confidence']}.\n\n"
+            f"{r['us_rank_in_tier']}, confidence {r['confidence']}.\n\n"
             f"- Passengers {num(r['pax_12m'])}, growth {pct(r['pax_cagr_3y'])}/yr, load factor {pct(r['load_factor'], 0)}\n"
             f"- Taxi-out {mins(r['avg_taxi_out'])}, {pct(r['del15_rate'])} late, {num(r['ops_per_runway'])} ops/runway\n"
             f"- Catchment population change since 2020: {pct(r['catchment_growth'])}") + footer(out)

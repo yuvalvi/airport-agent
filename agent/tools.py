@@ -89,8 +89,9 @@ UNIT_NOTES = {
     "catchment_growth": "population change within 60 miles since 2020 (0.03 = +3%)",
     "*_percentile_vs_peers": "percentile rank 0-100 vs peer group (same FAA hub size), NOT a percentage of anything; "
                              "write it as e.g. '89th percentile'. Every percentile, scale included, is vs the same hub tier",
-    "us_rank_within_hub_tier_1_is_best": "position among all scored US airports of the same hub tier, 1 = best",
-    "rank_in_this_answer_within_tier": "position in this result within its hub tier, 1 = best",
+    "us_rank_in_tier": "position among ALL scored US airports of the same hub tier, e.g. '10 of 30 US large hubs' "
+                       "(1 = best). Quote it as written",
+    "position_in_this_list": "position in THIS result within its hub tier only (1 = first listed); not a US rank",
     "score": "Investment Opportunity Score 0-100 = weighted percentiles minus feasibility penalty. Relative to "
              "hub-size peers: only compare scores within the same hub tier, never across tiers. For a choice across "
              "tiers use shortlist_across_tiers",
@@ -143,12 +144,15 @@ def _rename(key: str) -> str:
     """Field names the model can't misread: percentiles are not percentages, rank is not a percentile."""
     if key.startswith("pct_"):
         return f"{key[4:]}_percentile_vs_peers"
-    return {"tier_rank": "us_rank_within_hub_tier_1_is_best",
-            "rank": "rank_in_this_answer_within_tier"}.get(key, key)
+    return {"tier_rank": "us_rank_in_tier", "rank": "position_in_this_list"}.get(key, key)
 
 
-def _rows(df: pd.DataFrame) -> list[dict]:
-    recs = df[[c for c in ROW_COLS if c in df.columns]].to_dict("records")
+def _rows(df: pd.DataFrame, cols: list[str] | None = None) -> list[dict]:
+    recs = df[[c for c in (cols or ROW_COLS) if c in df.columns]].to_dict("records")
+    sizes = _scored().hub.value_counts()
+    for r in recs:  # "10 of 30 US large hubs": a bare 10 gets relabelled; text with its tier size doesn't
+        if "tier_rank" in r:
+            r["tier_rank"] = f"{int(r['tier_rank'])} of {int(sizes[r['hub']])} US {r['hub']} hubs"
     return [{_rename(k): v for k, v in r.items()} for r in recs]
 
 
@@ -290,8 +294,11 @@ def shortlist_across_tiers(airports: list[str] | None = None, region: str | None
         states = _states_for(region)
         if not states:
             return _envelope(None, [], [f"Unknown region '{region}'. Known: {', '.join(sorted(REGIONS))}, or a state."])
-        codes = s[s.state.isin(states) & (s.hub != "nonhub")].iata.tolist()
-        caveats.append(f"'{region}' = {', '.join(states)}; nonhubs left out.")
+        in_region = s[s.state.isin(states)]
+        hubs = in_region[in_region.hub != "nonhub"]
+        codes = (hubs if len(hubs) else in_region).iata.tolist()  # nonhubs only when they are all there is
+        caveats.append(f"'{region}' = {', '.join(states)}; " + ("nonhubs left out." if len(hubs) else
+                       "it has only nonhub airports, so they are shortlisted."))
     else:
         codes = s[s.hub != "nonhub"].iata.tolist()
         caveats.append("All US large, medium and small hubs; nonhubs left out.")
@@ -305,10 +312,11 @@ def shortlist_across_tiers(airports: list[str] | None = None, region: str | None
         sub[f"shortlist_rank_by_{m}"] = sub[m].rank(ascending=False, method="min", na_option="bottom").astype(int)
     sub = sub.sort_values(f"shortlist_rank_by_{measure}")
     picks = {m: sub.sort_values(f"shortlist_rank_by_{m}").iata.iloc[0] for m in CROSS_TIER_MEASURES}
-    cols = ["iata", "name", "state", "hub", "score", "tier_rank", "pax_12m", "added_pax_3y", "seat_gap",
+    # No score here: scores are not comparable across tiers, so the shortlist shows the tier rank instead.
+    cols = ["iata", "name", "state", "hub", "tier_rank", "pax_12m", "added_pax_3y", "seat_gap",
             "pax_cagr_3y", "load_factor", "confidence", "new_service", "penalty",
             *[f"shortlist_rank_by_{m}" for m in CROSS_TIER_MEASURES]]
-    rows = [{_rename(k): v for k, v in r.items()} for r in sub[cols].to_dict("records")]
+    rows = _rows(sub, cols)
     data = {
         "pick": picks[measure],
         "rule": (f"Shortlist = top {per_tier} of each hub tier by score (strongest for their size)"
@@ -328,6 +336,10 @@ def shortlist_across_tiers(airports: list[str] | None = None, region: str | None
         "T-100 counts every boarding, so connecting hubs (e.g. DFW, ATL) include connecting passengers, "
         "which need different terminal capacity than local passengers.",
         "Seat gap is an order-of-magnitude indicator (assumes an 80% target load factor), not a forecast.",
+        f"Passengers added are measured against {_kpis().attrs['window'].base_label}, when some airports were "
+        "still recovering from the pandemic; part of a large gain may be recovery rather than new demand.",
+        "The pick is size-led by design: among each tier's leaders, the biggest absolute opportunity wins, "
+        "which is usually the large hub.",
     ]
     if any(r["new_service"] for r in rows):
         caveats.append("New-service airports have no 3-year growth figure, so they sort last by passengers added.")

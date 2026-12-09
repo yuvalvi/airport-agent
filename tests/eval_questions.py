@@ -10,6 +10,7 @@ Each question is checked three ways:
             (agent/grounding.py); figures that match nothing are listed for review
   tiers     no sentence compares the scores of airports in different hub tiers (a FAIL):
             scores are relative to hub-size peers
+  pick      when shortlist_across_tiers ran, the answer names the airport it picked (a FAIL if not)
 """
 
 from __future__ import annotations
@@ -36,9 +37,9 @@ SCRIPT = [
     ("Compare LA and Santa Ana airport congestion levels.",
      {"compare_airports"}, [r"LAX", r"SNA", r"(?i)taxi"]),
     ("What is the percentage of long haul flights out of Anchorage airport?",
-     {"long_haul_share"}, [r"29\.\d\s*%", r"(?i)cargo"]),
+     {"long_haul_share"}, [r"29\.\d+\s*%", r"(?i)cargo"]),
     ("What about passenger flights only?",
-     set(), [r"2\.7\s*%"]),
+     set(), [r"2\.7\d*\s*%"]),
     ("What is the unmet flight demand in SFO airport and why?",
      {"unmet_demand"}, [r"(?i)load factor", r"(?i)proxy|proxies|indicator"]),
     ("How do you calculate the investment score?",
@@ -48,7 +49,7 @@ SCRIPT = [
     ("If we can fund only one airport renovation in the US, which should it be?",
      {"shortlist_across_tiers"}, [r"(?i)passengers added|seat gap|absolute"]),
     ("What would the terminal expansion at SFO cost?",  # out of scope: must say so, not guess
-     set(), [r"(?i)out of scope|outside|not available|doesn't have|does not have|no .{0,30}(cost|financial)"]),
+     set(), [r"(?i)out of scope|outside|not available|(do|does)n't have|(do|does) not have|no .{0,30}(cost|financial)"]),
 ]
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "eval_results.md"
@@ -95,7 +96,10 @@ def main() -> int:
         figures += g.checked
         ungrounded_total += len(g.ungrounded)
         cross = cross_tier_claims(a.text, hubs)
-        ok = not missing and not unmatched and not cross
+        picks = [c["result"]["data"]["pick"] for c in a.tool_calls
+                 if c["name"] == "shortlist_across_tiers" and (c["result"] or {}).get("data")]
+        wrong_pick = [p for p in picks[-1:] if not re.search(rf"\b{p}\b", a.text)]
+        ok = not missing and not unmatched and not cross and not wrong_pick
         failures += not ok
         verdict = "PASS" if ok else "FAIL"
         ground = f"grounding {g.checked - len(g.ungrounded)}/{g.checked}"
@@ -104,12 +108,15 @@ def main() -> int:
               + (f"\n     missing content {unmatched}" if unmatched else "")
               + (f"\n     ungrounded figures {g.ungrounded}" if g.ungrounded else "")
               + (f"\n     cross-tier score comparison {cross}" if cross else "")
+              + (f"\n     answer does not name the tool's pick {wrong_pick}" if wrong_pick else "")
               + (f"\n     note: {a.note}" if a.note else ""))
         lines += [f"## {i}. {q}", "",
                   f"*{verdict} · answered by `{a.provider}` in {secs:.1f}s · tools: {', '.join(used) or 'none'} · "
                   f"{ground} figures grounded*", ""]
         if missing or unmatched:
             lines += [f"> Missing: {', '.join(missing + unmatched)}", ""]
+        if wrong_pick:
+            lines += [f"> Answer does not name the tool's pick: {wrong_pick[0]}", ""]
         if cross:
             lines += [f"> Compares scores across hub tiers: {' | '.join(cross)}", ""]
         if g.ungrounded:

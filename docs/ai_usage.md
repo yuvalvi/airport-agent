@@ -30,6 +30,6 @@ The provider is a setting: Gemini (free tier, default), Claude, or `none`. With 
 
 It earned its place on the first run: Gemini stated LAX's taxi-out as 21.9 min when the tool returned 18.2.
 
-The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 161/161 figures grounded and no score comparisons across tiers.
+The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 169/169 figures grounded, no score comparisons across tiers, and every cross-tier answer naming the tool's pick.
 
 **Limits:** it checks numbers, not claims made in words, and a figure that happens to equal some unrelated tool value would pass.
