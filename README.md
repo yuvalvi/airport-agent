@@ -30,7 +30,7 @@ uv run streamlit run app.py          # opens the chat at http://localhost:8501
 | `gemini` (default) | Free tier | A free key from [Google AI Studio](https://aistudio.google.com/apikey) in `GEMINI_API_KEY` |
 | `claude` | Paid | `ANTHROPIC_API_KEY`, and `uv sync --extra claude` |
 
-If the model is unavailable (no key, quota used up, network), the app says so in the chat and how to fix it; the leaderboard under "Try your own weights" still works without a model. No keys are stored in this repository, and every data source works without one.
+If the model is unavailable (no key, quota used up, network), the app says so in the chat and how to fix it. No keys are stored in this repository, and every data source works without one.
 
 ## How it works
 
@@ -46,7 +46,7 @@ Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB
 | Scoring | `scoring/`, `weights.yaml` | Five KPIs → peer-group percentiles → weighted Investment Opportunity Score (0-100), feasibility penalties, confidence, sensitivity check |
 | Tools | `agent/tools.py`, `agent/live.py` | 9 functions the model can call; each returns data + sources + data period + caveats |
 | Agent | `agent/loop.py`, `agent/prompts.py`, `agent/grounding.py` | Tool-calling loop (Gemini or Claude) with conversation memory; every figure in an answer is checked against tool output |
-| UI | `app.py` | Chat with voice input, evidence panel for the last answer, collapsed "Try your own weights" leaderboard |
+| UI | `app.py` | Chat with voice input and an evidence panel for the last answer |
 
 ### Investment Opportunity Score
 
@@ -58,7 +58,7 @@ Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB
 | Scale | log of annual departing passengers | 15 |
 | Catchment growth | Population change within 60 miles since 2020 | 15 |
 
-Each KPI becomes a percentile within the airport's FAA hub-size peer group, weights are applied, and hand-curated feasibility penalties (e.g. SNA's curfew and passenger cap) are subtracted. Rankings are made within each hub tier, because scores are relative to peers. To choose one airport across tiers ("Boston or Bradley?"), the agent shortlists each tier's leaders and orders them by an absolute measure: passengers added over 3 years by default, or the seat gap or passenger count. Weights are editable in `weights.yaml`, in the app's "Try your own weights" section, or by asking the agent.
+Each KPI becomes a percentile within the airport's FAA hub-size peer group, weights are applied, and hand-curated feasibility penalties (e.g. SNA's curfew and passenger cap) are subtracted. Rankings are made within each hub tier, because scores are relative to peers. To choose one airport across tiers ("Boston or Bradley?"), the agent shortlists each tier's leaders and orders them by an absolute measure: passengers added over 3 years by default, or the seat gap or passenger count. Weights are editable in `weights.yaml`, or per question by asking the agent ("re-rank with growth weighted more").
 
 ## Tests
 

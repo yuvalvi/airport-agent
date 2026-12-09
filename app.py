@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import json
 
-import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
 from agent.loop import Agent
-from agent.tools import REGIONS, _as_of, rank_airports
-from scoring.rank import KPIS, load_config
+from agent.tools import _as_of
 
 st.set_page_config(page_title="Airport Investment Agent", page_icon="✈️", layout="wide")
 
@@ -167,7 +165,7 @@ if sent:
     if question:
         ask(question)
 
-# ---------- evidence, plus a collapsed what-if leaderboard ----------
+# ---------- evidence for the last answer ----------
 with side_col, st.container(key="sidepanel"):
     st.markdown("**Evidence for last answer**")
     last = next((m for m in reversed(st.session_state.messages) if m["role"] == "assistant"), None)
@@ -186,24 +184,3 @@ with side_col, st.container(key="sidepanel"):
                     st.markdown(f"- {cav}")
                 st.json(res.get("data"), expanded=False)
 
-    st.divider()
-    with st.expander("Try your own weights", expanded=False):
-        cfg = load_config()
-        st.caption("Re-rank without the model: the same deterministic scoring the agent uses.")
-        region = st.selectbox("Region", ["All US", *sorted(r.title() for r in REGIONS)])
-        hub = st.selectbox("Hub size", ["Any", "large", "medium", "small", "nonhub"])
-        weights = {k: st.slider(k.replace("_", " ").capitalize(), 0, 50, int(cfg.weights[k]), key=f"w_{k}")
-                   for k in KPIS}
-        if sum(weights.values()) == 0:
-            st.warning("Set at least one weight above zero.")
-        else:
-            out = rank_airports(region=None if region == "All US" else region,
-                                hub=None if hub == "Any" else hub, weights=weights, top_n=5)
-            rows = out["data"] or []
-            if rows:
-                for tier in dict.fromkeys(r["hub"] for r in rows):  # tiers in ranked order
-                    table = [f"| {tier.capitalize()} | Score | Pax |", "|---|---|---|"]
-                    table += [f"| {r['position_in_this_list']}. {r['iata']} | {r['score']:.0f} | "
-                              f"{r['pax_12m'] / 1e6:.1f}M |" for r in rows if r["hub"] == tier]
-                    st.markdown("\n".join(table))
-                st.caption("Top 5 per hub tier. Scores compare an airport only with its own tier.")

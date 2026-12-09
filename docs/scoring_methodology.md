@@ -20,7 +20,7 @@ US airports with at least 10,000 *scheduled* departing passengers in the window 
 
 Each KPI becomes a percentile (0–100). Every percentile, scale included, is taken **within the airport's hub-size peer group**, so a medium hub is compared with medium hubs, not with LAX.
 
-Scale and passengers added used to be compared nationally. Once rankings moved within tiers, that made them near-constant inside a tier: every large hub sat at the 93rd–100th national percentile, so the 15% scale weight moved a score by about one point. Within the tier, scale spreads across the full 0–100 range and its weight does what the slider says. Absolute size now enters where it belongs: in the choice across tiers (below).
+Scale and passengers added used to be compared nationally. Once rankings moved within tiers, that made them near-constant inside a tier: every large hub sat at the 93rd–100th national percentile, so the 15% scale weight moved a score by about one point. Within the tier, scale spreads across the full 0–100 range and its weight actually moves a rank. Absolute size now enters where it belongs: in the choice across tiers (below).
 
 ```
 score = Σ weight_k × percentile_k / Σ weight_k (over KPIs with data) − feasibility penalty

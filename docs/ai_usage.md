@@ -15,7 +15,7 @@ The rule: **code computes, the LLM reads and explains.**
 | Background context ("why" questions) | LLM general knowledge, explicitly labeled as background |
 | Voice transcription | Gemini |
 
-The provider is a setting: Gemini (free tier, default) or Claude. With no model available, the chat explains how to add a key instead of answering; the "Try your own weights" leaderboard still runs the deterministic scoring without one.
+The provider is a setting: Gemini (free tier, default) or Claude. With no model available, the chat explains how to add a key instead of answering.
 
 ## Guardrails
 

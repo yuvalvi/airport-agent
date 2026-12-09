@@ -26,7 +26,7 @@ Census    ─┘                                                    └───
 - **Scoring layer.** Pure Python and SQL. Same inputs, same outputs; unit-tested.
 - **Tool layer.** Nine functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
 - **Agent layer.** A tool-calling loop with conversation memory. The provider is a setting: Gemini (free tier, default) or Claude (paid). If no model is available, the chat says so and how to fix it; it does not guess.
-- **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, a collapsed "Try your own weights" leaderboard that runs the scoring without any model, and voice input.
+- **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, and voice input. Custom weights are set by asking the agent ("weight growth more").
 
 ## 3. Data
 

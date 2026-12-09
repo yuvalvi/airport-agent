@@ -8,7 +8,7 @@ Part of the [design document](../DESIGN.md).
 | Percentiles within peer groups instead of absolute values | Fair comparisons across airport sizes; robust to outliers (e.g. a tiny airport growing 400%) | The score is relative: a high score means "strong signals for its size" |
 | Transparent weighted sum instead of a fitted model | Explainable and adjustable by the analyst | Weights are judgment, not learned |
 | Free model by default, provider swappable | Free to run and review | Free-tier rate limits and a weaker model than paid options |
-| Streamlit instead of a custom web front end | Chat, evidence panel and leaderboard in a few hundred lines | Less design control |
+| Streamlit instead of a custom web front end | Chat, voice and an evidence panel in a few hundred lines | Less design control |
 | Proxies for unmet demand | Honest, explainable stand-ins | Not true demand |
 
 ## Details
