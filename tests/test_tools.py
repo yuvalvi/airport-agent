@@ -20,6 +20,7 @@ def test_every_tool_returns_json_with_provenance(tools):
         "find_airports": {"query": "New England"},
         "get_airport_profile": {"iata": "SFO"},
         "rank_airports": {"region": "New England", "top_n": 3},
+        "shortlist_across_tiers": {"region": "New England"},
         "compare_airports": {"airports": ["LAX", "SNA"]},
         "long_haul_share": {"iata": "ANC"},
         "unmet_demand": {"iata": "SFO"},
@@ -53,6 +54,22 @@ def test_custom_weights_change_ranking(tools):
 def test_anchorage_long_haul_is_mostly_cargo(tools):
     d = tools.long_haul_share("ANC")["data"]
     assert d["long_haul_share_all_flights"] > 3 * d["long_haul_share_passenger_flights"]
+
+
+def test_every_busy_t100_origin_joins_an_airport():
+    """A code change (PBI -> DJT) once dropped a 4M-passenger airport silently. Nothing busy may go unmatched."""
+    from scoring.db import default_connection
+    from scoring.kpis import unmatched_origins
+    missing = unmatched_origins(default_connection())
+    assert missing.empty, f"add to CODE_ALIASES: {missing.to_dict('records')}"
+
+
+def test_renamed_airport_keeps_its_full_history(tools):
+    out = tools.get_airport_profile("PBI")  # old code still works
+    p = out["data"]
+    assert p["iata"] == "DJT" and p["pax_12m"] > 3_000_000 and not p["new_service"]
+    assert any("PBI is now coded DJT" in c for c in out["caveats"])
+    assert tools.long_haul_share("PBI")["data"]["departures_all"] > 10_000
 
 
 def test_unknown_inputs_return_errors_not_exceptions(tools):

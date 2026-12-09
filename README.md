@@ -54,12 +54,12 @@ Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB
 | KPI | Measure | Weight |
 |---|---|---|
 | Demand growth | 3-year CAGR of departing passengers | 25 |
-| Congestion | Taxi-out, % departures 15+ min late, cancellation rate, airline ops per runway | 25 |
+| Congestion | Taxi-out, % departures 15+ min late, NAS (airport/airspace) cancellation rate, airline ops per runway | 25 |
 | Capacity utilization | Load factor (passengers ÷ seats) | 20 |
-| Scale | log of annual departing passengers (compared nationally) | 15 |
+| Scale | log of annual departing passengers | 15 |
 | Catchment growth | Population change within 60 miles since 2020 | 15 |
 
-Each KPI becomes a percentile within the airport's FAA hub-size peer group (scale is national), weights are applied, and hand-curated feasibility penalties (e.g. SNA's curfew and passenger cap) are subtracted. Weights are editable in `weights.yaml`, in the app's leaderboard, or by asking the agent.
+Each KPI becomes a percentile within the airport's FAA hub-size peer group, weights are applied, and hand-curated feasibility penalties (e.g. SNA's curfew and passenger cap) are subtracted. Rankings are made within each hub tier, because scores are relative to peers. To choose one airport across tiers ("Boston or Bradley?"), the agent shortlists each tier's leaders and orders them by an absolute measure: passengers added over 3 years by default, or the seat gap or passenger count. Weights are editable in `weights.yaml`, in the app's leaderboard, or by asking the agent.
 
 ## Tests
 

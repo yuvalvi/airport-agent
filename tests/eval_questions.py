@@ -8,6 +8,8 @@ Each question is checked three ways:
   content   the answer says what it must (regexes, all must match)
   grounding every figure in the answer matches a tool value from this conversation
             (agent/grounding.py); figures that match nothing are listed for review
+  tiers     no sentence compares the scores of airports in different hub tiers (a FAIL):
+            scores are relative to hub-size peers
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from agent import tools
 from agent.grounding import check
 from agent.loop import Agent
 
@@ -40,11 +43,30 @@ SCRIPT = [
      {"unmet_demand"}, [r"(?i)load factor", r"(?i)proxy|proxies|indicator"]),
     ("How do you calculate the investment score?",
      {"explain_methodology"}, [r"(?i)percentile", r"(?i)weight"]),
+    ("Should we put the money into Boston or Bradley?",
+     {"shortlist_across_tiers"}, [r"BOS|Boston", r"BDL|Bradley"]),
+    ("If we can fund only one airport renovation in the US, which should it be?",
+     {"shortlist_across_tiers"}, [r"(?i)passengers added|seat gap|absolute"]),
     ("What would the terminal expansion at SFO cost?",  # out of scope: must say so, not guess
      set(), [r"(?i)out of scope|outside|not available|doesn't have|does not have|no .{0,30}(cost|financial)"]),
 ]
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "eval_results.md"
+
+# A sentence that ranks one airport's score above another's.
+SCORE_COMPARISON = re.compile(r"(?i)higher[^.\n]{0,40}\bscore|\bscores?\b[^.\n]{0,30}\b(higher|above|ahead of|better)\b"
+                              r"|outscor|\bbeats?\b")
+
+
+def cross_tier_claims(text: str, hubs: dict[str, str]) -> list[str]:
+    """Sentences comparing the scores of airports from different hub tiers."""
+    bad = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+        if SCORE_COMPARISON.search(sentence):
+            tiers = {hubs[c] for c in re.findall(r"\b[A-Z]{3}\b", sentence) if c in hubs}
+            if len(tiers) > 1:
+                bad.append(sentence.strip())
+    return bad
 
 
 def main() -> int:
@@ -54,9 +76,11 @@ def main() -> int:
     agent = Agent(provider=args.provider)
     lines = [f"# Eval run: provider `{agent.mode}`", "",
              "Checks per question: expected **tools** called; **content** regexes matched; **grounding** = "
-             "every figure in the answer matches a tool value from the conversation (`agent/grounding.py`).", ""]
+             "every figure in the answer matches a tool value from the conversation (`agent/grounding.py`); **tiers** = "
+             "no sentence compares scores of airports in different hub tiers.", ""]
     if agent.setup_error:
         lines += [f"> {agent.setup_error}", ""]
+    hubs = dict(zip(tools._scored().iata, tools._scored().hub))
     seen_results: list = []  # follow-ups may quote earlier tool results
     failures, figures, ungrounded_total = 0, 0, 0
     for i, (q, must_tools, must_text) in enumerate(SCRIPT, 1):
@@ -70,7 +94,8 @@ def main() -> int:
         g = check(a.text, seen_results, question=q)
         figures += g.checked
         ungrounded_total += len(g.ungrounded)
-        ok = not missing and not unmatched
+        cross = cross_tier_claims(a.text, hubs)
+        ok = not missing and not unmatched and not cross
         failures += not ok
         verdict = "PASS" if ok else "FAIL"
         ground = f"grounding {g.checked - len(g.ungrounded)}/{g.checked}"
@@ -78,12 +103,15 @@ def main() -> int:
               + (f"\n     missing tools {missing}" if missing else "")
               + (f"\n     missing content {unmatched}" if unmatched else "")
               + (f"\n     ungrounded figures {g.ungrounded}" if g.ungrounded else "")
+              + (f"\n     cross-tier score comparison {cross}" if cross else "")
               + (f"\n     note: {a.note}" if a.note else ""))
         lines += [f"## {i}. {q}", "",
                   f"*{verdict} · answered by `{a.provider}` in {secs:.1f}s · tools: {', '.join(used) or 'none'} · "
                   f"{ground} figures grounded*", ""]
         if missing or unmatched:
             lines += [f"> Missing: {', '.join(missing + unmatched)}", ""]
+        if cross:
+            lines += [f"> Compares scores across hub tiers: {' | '.join(cross)}", ""]
         if g.ungrounded:
             lines += [f"> Figures not found in tool output (check: background knowledge or arithmetic?): "
                       f"{', '.join(g.ungrounded)}", ""]

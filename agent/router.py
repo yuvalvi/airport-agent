@@ -16,6 +16,7 @@ INTENTS = [
     ("long_haul", r"long[\s-]?haul"),
     ("unmet", r"unmet|pent[\s-]?up|spill|capacity constrain"),
     ("method", r"methodolog|how (do|does|did) (you|the|it) (score|rank|calculat|comput)|calculat\w* the (investment )?score|scoring"),
+    ("pick", r"which (one|single)|only one|just one|one airport|single (best )?airport|\bpick (one|a single)"),
     ("reweight", r"weight|re-?rank|emphasi[sz]e|prioriti[sz]e"),
     ("compare", r"compar|\bvs\.?\b|versus|congestion"),
     ("rank", r"candidate|best|top|rank|strong|opportunit|invest"),
@@ -37,7 +38,8 @@ class Router:
             m = re.search(rf"\b{re.escape(alias)}\b", low)
             if m and len(codes) == 1:
                 found.append((m.start(), codes[0]))
-        found += [(m.start(), m.group()) for m in re.finditer(r"\b[A-Z]{3}\b", text) if m.group() in known]
+        found += [(m.start(), T.current_code(m.group())) for m in re.finditer(r"\b[A-Z]{3}\b", text)
+                  if T.current_code(m.group()) in known]
         return list(dict.fromkeys(code for _, code in sorted(found)))
 
     def _region_in(self, text: str) -> str | None:
@@ -54,6 +56,8 @@ class Router:
         airports = self._airports_in(question)
         region = self._region_in(question)
         intent = next((name for name, pat in INTENTS if re.search(pat, question, re.I)), None)
+        if len(airports) >= 2 and re.search(r"\bor\b", question) and intent in (None, "rank"):
+            intent = "pick"  # "Boston or Bradley?" is a choice, not a comparison
         follow_up = not airports and not region
         if follow_up:  # "what about ...?": reuse the airports, region and topic in play
             airports, region = self.last_airports, self.last_region
@@ -79,6 +83,9 @@ class Router:
                             region)
             if pick:
                 text = f"Re-ranked with the **{pick.replace('_', '-')}** weighting {weights}.\n\n" + text
+        elif intent == "pick":
+            args = {"airports": airports[:6]} if len(airports) >= 2 else {"region": region} if region else {}
+            text = fmt_shortlist(run("shortlist_across_tiers", **args))
         elif intent == "method":
             text = fmt_method(run("explain_methodology"))
         elif intent == "long_haul" and airports:
@@ -96,7 +103,7 @@ class Router:
                     "a state or a region such as 'New England'. I can rank candidates, compare airports, "
                     "compute long-haul share, assess unmet demand and explain the scoring.")
         self.last_airports, self.last_region = airports or self.last_airports, region or self.last_region
-        if intent in ("long_haul", "unmet", "compare", "rank"):
+        if intent in ("long_haul", "unmet", "compare", "rank", "pick"):
             self.last_intent = intent
         return text, calls
 
@@ -147,6 +154,25 @@ def fmt_rank(out: dict, region: str) -> str:
         leaders.append(f"{top['iata']} leads the {tier} hubs, driven by "
                        + ", ".join(f"{k.replace('_', ' ')} ({ordinal(v)} percentile)" for k, v in drivers[:2]) + ".")
     return "\n".join(lines + [" ".join(leaders)]) + footer(out)
+
+
+def fmt_shortlist(out: dict) -> str:
+    d = out["data"]
+    if not d:
+        return " ".join(out["caveats"])
+    m = d["measure"]
+    lines = [f"**Pick: {d['pick']}.** {d['rule']}", "",
+             "| Airport | Tier | Score (tier rank) | Passengers | Added (3 yr) | Seat gap | Rank by added |",
+             "|---|---|---|---|---|---|---|"]
+    for r in d["candidates"]:
+        lines.append(f"| {r['iata']} {r['name']} | {r['hub']} | {r['score']:.0f} (#{r['us_rank_within_hub_tier_1_is_best']}) | "
+                     f"{num(r['pax_12m'])} | {num(r['added_pax_3y'])} | {num(r['seat_gap'])} | "
+                     f"{r['shortlist_rank_by_added_pax_3y']} |")
+    alt = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in d["pick_by_measure"].items())
+    same = "the same under every measure" if d["same_pick_under_every_measure"] else "measure-dependent"
+    lines += ["", f"Scores are read only within a tier; the choice across tiers uses {m.replace('_', ' ')}. "
+                  f"Pick by measure ({same}): {alt}."]
+    return "\n".join(lines) + footer(out)
 
 
 def ordinal(x: float) -> str:

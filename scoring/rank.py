@@ -25,7 +25,7 @@ KPIS = ["demand_growth", "congestion", "capacity_utilization", "scale", "catchme
 
 # Raw columns behind each KPI. Congestion averages the percentiles of its parts.
 KPI_COLUMNS = {
-    "demand_growth": ["pax_cagr_3y", "added_pax_3y"],  # rate vs peers + absolute passengers added, national
+    "demand_growth": ["pax_cagr_3y", "added_pax_3y"],  # growth rate + absolute passengers added
     # NAS cancellations only (airport/airspace capacity), not weather, carrier or security ones.
     "congestion": ["avg_taxi_out", "del15_rate", "cancel_nas_rate", "ops_per_runway"],
     "capacity_utilization": ["load_factor"],
@@ -64,21 +64,22 @@ def validate_weights(weights: dict[str, float]) -> dict[str, float]:
     return w
 
 
-# Compared against every airport, not just peers: a renovation's return grows with
-# absolute traffic, so size and absolute growth must count across hub groups.
-NATIONAL_COLUMNS = {"log_pax", "added_pax_3y"}
-
 HUB_ORDER = ["large", "medium", "small", "nonhub"]
 
 
 def percentiles(df: pd.DataFrame, group: str | None) -> pd.DataFrame:
-    """Percentile (0-100) of every KPI column, higher = stronger investment signal."""
+    """Percentile (0-100) of every KPI column within the peer group, higher = stronger investment signal.
+
+    Every KPI, scale and passengers added included, is compared within the peer group. Rankings are made
+    within tiers, so a national percentile would be near-constant inside a tier (large hubs all sit at
+    93-100 on national scale) and its weight would do almost nothing. Absolute size is handled across
+    tiers by tools.shortlist_across_tiers instead.
+    """
     out = pd.DataFrame(index=df.index)
     cols = sorted({c for cs in KPI_COLUMNS.values() for c in cs})
     for c in cols:
         s = df[c]
-        by_peer = group and c not in NATIONAL_COLUMNS
-        ranked = s.groupby(df[group]).rank(pct=True) if by_peer else s.rank(pct=True)
+        ranked = s.groupby(df[group]).rank(pct=True) if group else s.rank(pct=True)
         out[c] = ranked * 100
     for kpi, cs in KPI_COLUMNS.items():
         out[f"pct_{kpi}"] = out[cs].mean(axis=1, skipna=True)  # NaN only if every part is missing

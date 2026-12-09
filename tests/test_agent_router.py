@@ -33,6 +33,14 @@ def test_compare_resolves_la_and_santa_ana(agent):
     assert a.tool_calls[0]["args"]["airports"] == ["LAX", "SNA"]
 
 
+def test_choice_across_tiers_uses_the_shortlist(agent):
+    a = agent.ask("Should we put the money into BOS or BDL?")
+    assert [c["name"] for c in a.tool_calls] == ["shortlist_across_tiers"]
+    assert a.tool_calls[0]["result"]["data"]["pick"] == "BOS"
+    a = agent.ask("If we can fund only one airport renovation in New England, which should it be?")
+    assert a.tool_calls[0]["name"] == "shortlist_across_tiers" and "Pick:" in a.text
+
+
 def test_follow_up_reuses_context(agent):
     agent.ask("What is the unmet flight demand in SFO airport and why?")
     a = agent.ask("and what is its long haul share?")

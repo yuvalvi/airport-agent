@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from scoring.db import default_connection, meta
-from scoring.kpis import compute_kpis, full_routes, long_haul_share as _long_haul
+from scoring.kpis import CODE_ALIASES, compute_kpis, current_code, full_routes, long_haul_share as _long_haul
 from scoring.rank import KPIS, load_config, rank_subset, score_airports, sensitivity_note
 
 from .live import airport_status
@@ -79,7 +79,7 @@ UNIT_NOTES = {
     "pax_12m": "departing passengers, last 12 months",
     "pax_cagr_3y": "compound annual growth of departing passengers over 3 years (0.05 = 5%/yr); "
                    "null when new_service is true (under 10,000 passengers 3 years ago)",
-    "added_pax_3y": "departing passengers added vs 3 years ago (absolute); part of demand_growth, compared nationally",
+    "added_pax_3y": "departing passengers added vs 3 years ago (absolute); part of demand_growth (percentile vs peers)",
     "load_factor": "share of seats filled on passenger flights (0.85 = 85%)",
     "avg_taxi_out": "average minutes from gate to takeoff",
     "del15_rate": "share of departures 15+ minutes late",
@@ -88,11 +88,12 @@ UNIT_NOTES = {
     "ops_per_runway": "airline takeoffs + landings per open runway per year (excludes general aviation)",
     "catchment_growth": "population change within 60 miles since 2020 (0.03 = +3%)",
     "*_percentile_vs_peers": "percentile rank 0-100 vs peer group (same FAA hub size), NOT a percentage of anything; "
-                             "write it as e.g. '89th percentile'. scale_percentile is vs all US airports",
+                             "write it as e.g. '89th percentile'. Every percentile, scale included, is vs the same hub tier",
     "us_rank_within_hub_tier_1_is_best": "position among all scored US airports of the same hub tier, 1 = best",
     "rank_in_this_answer_within_tier": "position in this result within its hub tier, 1 = best",
     "score": "Investment Opportunity Score 0-100 = weighted percentiles minus feasibility penalty. Relative to "
-             "hub-size peers: only compare scores within the same hub tier, never across tiers",
+             "hub-size peers: only compare scores within the same hub tier, never across tiers. For a choice across "
+             "tiers use shortlist_across_tiers",
 }
 
 
@@ -154,8 +155,14 @@ def _rows(df: pd.DataFrame) -> list[dict]:
 def _resolve(codes: list[str]) -> tuple[list[str], list[str]]:
     """Split codes into scored airports and unknown codes."""
     known = set(_scored().iata)
-    codes = [c.strip().upper() for c in codes]
+    codes = [current_code(c) for c in codes]
     return [c for c in codes if c in known], [c for c in codes if c not in known]
+
+
+def _renamed(*codes: str) -> list[str]:
+    """Caveats for retired codes the user typed (e.g. PBI, now DJT)."""
+    return [f"{c.strip().upper()} is now coded {CODE_ALIASES[c.strip().upper()]}; data under both codes is combined."
+            for c in codes if c.strip().upper() in CODE_ALIASES]
 
 
 def _states_for(region: str) -> list[str] | None:
@@ -183,7 +190,7 @@ def find_airports(query: str) -> dict:
         hits = s[s.state.isin(states)]
         how = f"region/state filter: {', '.join(states)}"
     else:
-        mask = (s.iata.str.lower() == q) | s.city.str.lower().str.contains(q, na=False) | \
+        mask = (s.iata == current_code(q)) | s.city.str.lower().str.contains(q, na=False) | \
                s.name.str.lower().str.contains(q, na=False) | (s.icao.str.lower() == q)
         hits = s[mask]
         how = "matched code, city or airport name"
@@ -199,12 +206,12 @@ def find_airports(query: str) -> dict:
 def get_airport_profile(iata: str) -> dict:
     """All KPIs, percentiles, score and confidence for one airport."""
     s = _scored()
-    row = s[s.iata == iata.strip().upper()]
+    row = s[s.iata == current_code(iata)]
     if row.empty:
         return _envelope(None, [], [f"{iata} is not a scored US airport (needs 10,000+ scheduled departing passengers)."])
     r = _rows(row)[0]
     peers = int((s.hub == r["hub"]).sum())
-    return _envelope(r, ALL_SOURCES, _caveats_for(row.iloc[0]), peer_group=f"{r['hub']} hubs ({peers} airports)",
+    return _envelope(r, ALL_SOURCES, _renamed(iata) + _caveats_for(row.iloc[0]), peer_group=f"{r['hub']} hubs ({peers} airports)",
                      units=UNIT_NOTES)
 
 
@@ -220,6 +227,7 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
     caveats = []
     if airports:
         codes, unknown = _resolve(airports)
+        caveats += _renamed(*airports)
         if unknown:
             caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
     elif region:
@@ -242,7 +250,8 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
             codes = hubs
     sub = rank_subset(s, codes)
     caveats.append("Ranked within FAA hub tiers (large, medium, small, nonhub). Scores are relative to hub-size "
-                   "peers, so compare them only within a tier; pax_12m and added_pax_3y show absolute size.")
+                   "peers, so compare them only within a tier; pax_12m and added_pax_3y show absolute size. "
+                   "To choose one airport across tiers, use shortlist_across_tiers.")
     note = sensitivity_note(sub)
     if note:
         caveats.append(note)
@@ -255,12 +264,82 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
                      per_tier=sub.hub.value_counts().to_dict(), units=UNIT_NOTES)
 
 
+CROSS_TIER_MEASURES = {
+    "added_pax_3y": "passengers added over the last 3 years (demand a renovation must absorb)",
+    "seat_gap": "extra seats a year needed to bring load factor down to 80% (demand the current schedule turns away)",
+    "pax_12m": "departing passengers in the last 12 months (size of the airport)",
+}
+
+
+def shortlist_across_tiers(airports: list[str] | None = None, region: str | None = None,
+                           per_tier: int = 3, measure: str = "added_pax_3y") -> dict:
+    """Pick ONE airport across hub tiers ('if we fund only one', 'Boston or Bradley?'). Scores are only
+    comparable within a tier, so: (1) keep the top per_tier airports of each tier by score, the strongest
+    for their size; (2) order that shortlist by an absolute measure that IS comparable across tiers
+    (default passengers added over 3 years). Also reports the pick under the other measures."""
+    if measure not in CROSS_TIER_MEASURES:
+        return _envelope(None, [], [f"Unknown measure '{measure}'. Use one of {sorted(CROSS_TIER_MEASURES)}."])
+    s = _scored()
+    caveats: list[str] = []
+    if airports:
+        codes, unknown = _resolve(airports)
+        caveats += _renamed(*airports)
+        if unknown:
+            caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
+    elif region:
+        states = _states_for(region)
+        if not states:
+            return _envelope(None, [], [f"Unknown region '{region}'. Known: {', '.join(sorted(REGIONS))}, or a state."])
+        codes = s[s.state.isin(states) & (s.hub != "nonhub")].iata.tolist()
+        caveats.append(f"'{region}' = {', '.join(states)}; nonhubs left out.")
+    else:
+        codes = s[s.hub != "nonhub"].iata.tolist()
+        caveats.append("All US large, medium and small hubs; nonhubs left out.")
+    sub = rank_subset(s, codes, alternatives=[])
+    if not airports:  # listed airports are all candidates; otherwise only each tier's leaders
+        sub = sub[sub["rank"] <= max(1, int(per_tier))]
+    if sub.empty:
+        return _envelope(None, [], caveats + ["No scored airports to shortlist."])
+    sub = sub.assign(seat_gap=(sub.pf_pax_12m / 0.80 - sub.seats_12m).clip(lower=0))
+    for m in CROSS_TIER_MEASURES:
+        sub[f"shortlist_rank_by_{m}"] = sub[m].rank(ascending=False, method="min", na_option="bottom").astype(int)
+    sub = sub.sort_values(f"shortlist_rank_by_{measure}")
+    picks = {m: sub.sort_values(f"shortlist_rank_by_{m}").iata.iloc[0] for m in CROSS_TIER_MEASURES}
+    cols = ["iata", "name", "state", "hub", "score", "tier_rank", "pax_12m", "added_pax_3y", "seat_gap",
+            "pax_cagr_3y", "load_factor", "confidence", "new_service", "penalty",
+            *[f"shortlist_rank_by_{m}" for m in CROSS_TIER_MEASURES]]
+    rows = [{_rename(k): v for k, v in r.items()} for r in sub[cols].to_dict("records")]
+    data = {
+        "pick": picks[measure],
+        "rule": (f"Shortlist = top {per_tier} of each hub tier by score (strongest for their size)"
+                 if not airports else "Shortlist = the airports asked about")
+                + f"; ordered by {CROSS_TIER_MEASURES[measure]}.",
+        "measure": measure,
+        "pick_by_measure": picks,
+        "same_pick_under_every_measure": len(set(picks.values())) == 1,
+        "scope_note": f"Ranks and picks are within this shortlist of {len(sub)} airports, not among all US airports; "
+                      "an airport outside the shortlist may be larger or growing faster.",
+        "candidates": rows,
+    }
+    caveats += [
+        "Assumption: the score says how strong an airport is FOR ITS SIZE and is not compared across tiers; "
+        "the absolute measure then sizes the opportunity. Choosing the measure is a judgment call: "
+        + "; ".join(f"{k} = {v}" for k, v in CROSS_TIER_MEASURES.items()) + ".",
+        "T-100 counts every boarding, so connecting hubs (e.g. DFW, ATL) include connecting passengers, "
+        "which need different terminal capacity than local passengers.",
+        "Seat gap is an order-of-magnitude indicator (assumes an 80% target load factor), not a forecast.",
+    ]
+    if any(r["new_service"] for r in rows):
+        caveats.append("New-service airports have no 3-year growth figure, so they sort last by passengers added.")
+    return _envelope(data, ALL_SOURCES, caveats, units=UNIT_NOTES)
+
+
 def compare_airports(airports: list[str]) -> dict:
     """Side-by-side KPIs for 2-6 airports, including congestion detail."""
     codes, unknown = _resolve(airports)
     s = _scored()
     sub = s[s.iata.isin(codes)].set_index("iata").loc[codes].reset_index()
-    caveats = [f"Not scored: {', '.join(unknown)}."] if unknown else []
+    caveats = ([f"Not scored: {', '.join(unknown)}."] if unknown else []) + _renamed(*airports)
     for _, r in sub.iterrows():
         caveats += _caveats_for(r)
     caveats.append("Congestion compares each airport with its own hub-size peers; raw values are comparable directly.")
@@ -280,6 +359,7 @@ def long_haul_share(iata: str, threshold_miles: int = 3000) -> dict:
         f"Long-haul defined as a flight segment of {threshold_miles}+ miles (an assumption; no single industry standard).",
         "Counts flight segments departing this airport, domestic and international, all carriers.",
         "'All flights' includes all-cargo freighters; 'passenger flights' are passenger-configured aircraft only.",
+        *_renamed(iata),
     ]
     return _envelope(d, [SRC_T100], caveats)
 
@@ -287,7 +367,7 @@ def long_haul_share(iata: str, threshold_miles: int = 3000) -> dict:
 def unmet_demand(iata: str, target_load_factor: float = 0.80) -> dict:
     """Signals of demand exceeding capacity: load factor, fullest routes, delays, cancellations, seat gap."""
     s = _scored()
-    row = s[s.iata == iata.strip().upper()]
+    row = s[s.iata == current_code(iata)]
     if row.empty:
         return _envelope(None, [], [f"{iata} is not a scored US airport."])
     r = row.iloc[0]
@@ -318,7 +398,7 @@ def unmet_demand(iata: str, target_load_factor: float = 0.80) -> dict:
         f"Seat gap = seats needed to bring load factor down to {target_load_factor:.0%}, a common comfort "
         "target (assumption). It is an order-of-magnitude indicator, not a forecast.",
         "Reasons such as runway layout, weather or slot rules are background knowledge, not computed here.",
-        *_caveats_for(r),
+        *_renamed(iata), *_caveats_for(r),
     ]
     return _envelope(data, ALL_SOURCES, caveats)
 
@@ -340,20 +420,23 @@ def explain_methodology() -> dict:
                 "growing demand pressing against limited capacity.",
         "kpis": {
             "demand_growth": "Mean of two percentiles: 3-year CAGR of departing passengers vs hub-size peers, and "
-                             "passengers added over 3 years vs all US airports (T-100). Not rated when the base "
+                             "passengers added over 3 years vs hub-size peers (T-100). Not rated when the base "
                              "year had under 10,000 passengers.",
             "congestion": "Mean percentile of avg taxi-out, % departures 15+ min late, NAS (airport/airspace) "
                           "cancellation rate (BTS on-time; weather and airline cancellations excluded) and "
                           "airline ops per runway.",
             "capacity_utilization": "Load factor: passengers / seats on passenger flights.",
-            "scale": "log10 of annual departing passengers, compared nationally.",
+            "scale": "log10 of annual departing passengers, vs hub-size peers.",
             "catchment_growth": "Population change within 60 miles since 2020 (Census county estimates).",
         },
         "weights": cfg.weights,
         "alternative_weightings": cfg.alternatives,
         "peer_group": "Percentiles within FAA hub size (large/medium/small/nonhub by share of US passengers); "
-                      "scale and passengers added are national. Rankings are made within each hub tier, because "
-                      "a peer-relative score of a nonhub is not comparable with a large hub's.",
+                      "Rankings are made within each hub tier, because a peer-relative score of a nonhub is not "
+                      "comparable with a large hub's.",
+        "choosing_across_tiers": "shortlist_across_tiers: the top airports of each tier by score, ordered by an "
+                                 "absolute measure (passengers added over 3 years by default; seat gap or "
+                                 "passengers as alternatives).",
         "universe": "US airports with 10,000+ scheduled departing passengers a year (charter-only and "
                     "business-jet airports excluded). Nonhubs are left out of rankings unless asked for.",
         "missing_data": "A missing KPI is left out and the remaining weights re-normalised (not counted as zero).",
@@ -382,7 +465,7 @@ def _caveats_for(r: pd.Series) -> list[str]:
 # ---------- registry and JSON schemas (provider-neutral) ----------
 
 TOOLS: dict[str, Callable[..., dict]] = {f.__name__: f for f in [
-    find_airports, get_airport_profile, rank_airports, compare_airports,
+    find_airports, get_airport_profile, rank_airports, shortlist_across_tiers, compare_airports,
     long_haul_share, unmet_demand, live_status, explain_methodology,
 ]}
 
@@ -404,6 +487,13 @@ SCHEMAS: list[dict] = [
                      "properties": {k: {"type": "number"} for k in KPIS}},
          "hub": {"type": "string", "enum": ["large", "medium", "small", "nonhub"]},
          "top_n": {"type": "integer", "description": "How many to return per hub tier (default 5)"}}}},
+    {"name": "shortlist_across_tiers", "description": shortlist_across_tiers.__doc__,
+     "parameters": {"type": "object", "properties": {
+         "airports": _CODES,
+         "region": {"type": "string", "description": "Region or state name; omit for all US hubs"},
+         "per_tier": {"type": "integer", "description": "Tier leaders to shortlist per tier (default 3)"},
+         "measure": {"type": "string", "enum": list(CROSS_TIER_MEASURES),
+                     "description": "Absolute measure to order the shortlist (default added_pax_3y)"}}}},
     {"name": "compare_airports", "description": compare_airports.__doc__,
      "parameters": {"type": "object", "properties": {"airports": _CODES}, "required": ["airports"]}},
     {"name": "long_haul_share", "description": long_haul_share.__doc__,

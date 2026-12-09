@@ -23,12 +23,36 @@ SCHEDULED_PASSENGER = "class = 'F' and aircraft_config = 1"
 # many passengers in the base year, growth is reported as missing ("new service").
 MIN_GROWTH_BASE = 10_000
 
+# Airports whose IATA code changed inside the data: old code -> current code (as OurAirports lists it).
+# BTS keeps the old code for the months before the change, so without this map the airport's history
+# splits in two and the old code joins no airport: Palm Beach (PBI, ~4M passengers, now DJT) vanished.
+# tests/test_tools.py checks that no busy T-100 origin is left unmatched.
+CODE_ALIASES = {"PBI": "DJT"}
+
+
+def current_code(code: str) -> str:
+    code = code.strip().upper()
+    return CODE_ALIASES.get(code, code)
+
+
+def source_codes(iata: str) -> list[str]:
+    """Every code the raw data may use for this airport (current plus retired ones)."""
+    iata = current_code(iata)
+    return [iata, *(old for old, new in CODE_ALIASES.items() if new == iata)]
+
+
+def _remap(col: str) -> str:
+    """SQL expression mapping retired codes in col to current ones."""
+    whens = " ".join(f"when '{old}' then '{new}'" for old, new in CODE_ALIASES.items())
+    return f"case {col} {whens} else {col} end" if whens else col
+
+
 # FAA hub sizes by share of total US enplanements.
 HUB_THRESHOLDS = [(0.01, "large"), (0.0025, "medium"), (0.0005, "small"), (0.0, "nonhub")]
 
 KPI_SQL = """
 with t as (
-    select *, year * 100 + month as ym from t100 where origin_country = 'US'
+    select * replace ({origin} as origin), year * 100 + month as ym from t100 where origin_country = 'US'
 ),
 cur as (
     select origin as iata,
@@ -49,7 +73,7 @@ base as (
     from t where ym between $base_start and $base_end group by 1
 ),
 ot as (
-    select iata,
+    select {ot_iata} as iata,
            count(distinct year * 100 + month)       as ontime_months,
            sum(flights)                             as flights_reported,
            sum(dep_del15) / sum(flights)            as del15_rate,
@@ -88,7 +112,8 @@ def compute_kpis(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000,
                  min_growth_base: int = MIN_GROWTH_BASE) -> pd.DataFrame:
     """One row per US airport with at least min_passengers scheduled departing passengers in the window."""
     w = window(con)
-    df = con.execute(KPI_SQL.format(pf=PASSENGER_FLIGHT, sp=SCHEDULED_PASSENGER), {
+    df = con.execute(KPI_SQL.format(pf=PASSENGER_FLIGHT, sp=SCHEDULED_PASSENGER,
+                                    origin=_remap("origin"), ot_iata=_remap("iata")), {
         "start": w.start, "end": w.end, "base_start": w.base_start, "base_end": w.base_end,
     }).df()
 
@@ -114,9 +139,22 @@ def compute_kpis(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000,
     return df.sort_values("pax_12m", ascending=False).reset_index(drop=True)
 
 
+def unmatched_origins(con: duckdb.DuckDBPyConnection, min_passengers: int = 10_000) -> pd.DataFrame:
+    """US T-100 origins with min_passengers+ scheduled passengers in the window that join no airport.
+    Should be empty; a new entry usually means an airport changed its code (add it to CODE_ALIASES)."""
+    w = window(con)
+    return con.execute(f"""
+        select {_remap('origin')} as iata, sum(passengers) filter (where {SCHEDULED_PASSENGER}) as sched_pax
+        from t100 where origin_country = 'US' and year * 100 + month between $start and $end
+          and {_remap('origin')} not in (select iata from airports where iata is not null)
+        group by 1 having sched_pax >= $min order by 2 desc
+    """, {"start": w.start, "end": w.end, "min": min_passengers}).df()
+
+
 def long_haul_share(con: duckdb.DuckDBPyConnection, iata: str, threshold_mi: int = 3000) -> dict:
     """Share of departures from iata flying at least threshold_mi, all flights vs passenger flights."""
     w = window(con)
+    codes = source_codes(iata)
     row = con.execute(f"""
         select sum(departures_performed)                                              as deps,
                sum(departures_performed) filter (where distance >= $t)                as lh,
@@ -125,17 +163,17 @@ def long_haul_share(con: duckdb.DuckDBPyConnection, iata: str, threshold_mi: int
                sum(departures_performed) filter (where class in ('G', 'P'))           as cargo_deps,
                sum(passengers)                                                        as pax,
                sum(passengers) filter (where distance >= $t)                          as lh_pax
-        from t100 where origin = $iata and year * 100 + month between $start and $end
-    """, {"t": threshold_mi, "iata": iata.upper(), "start": w.start, "end": w.end}).fetchone()
+        from t100 where list_contains($codes, origin) and year * 100 + month between $start and $end
+    """, {"t": threshold_mi, "codes": codes, "start": w.start, "end": w.end}).fetchone()
     deps, lh, p_deps, p_lh, cargo, pax, lh_pax = (x or 0 for x in row)
     top = con.execute("""
         select dest, sum(departures_performed)::int as departures, max(distance)::int as miles,
                sum(passengers)::int as passengers
-        from t100 where origin = $iata and distance >= $t and year * 100 + month between $start and $end
+        from t100 where list_contains($codes, origin) and distance >= $t and year * 100 + month between $start and $end
         group by 1 order by 2 desc limit 5
-    """, {"t": threshold_mi, "iata": iata.upper(), "start": w.start, "end": w.end}).df()
+    """, {"t": threshold_mi, "codes": codes, "start": w.start, "end": w.end}).df()
     return {
-        "airport": iata.upper(),
+        "airport": codes[0],
         "threshold_miles": threshold_mi,
         "departures_all": int(deps),
         "long_haul_share_all_flights": lh / deps if deps else None,
@@ -155,7 +193,7 @@ def full_routes(con: duckdb.DuckDBPyConnection, iata: str, min_departures: int =
         select dest, sum(departures_performed)::int as departures, sum(seats)::int as seats,
                sum(passengers)::int as passengers, sum(passengers) / sum(seats) as load_factor
         from t100
-        where origin = $iata and {PASSENGER_FLIGHT} and year * 100 + month between $start and $end
+        where list_contains($codes, origin) and {PASSENGER_FLIGHT} and year * 100 + month between $start and $end
         group by 1 having sum(departures_performed) >= $min and sum(seats) > 0
         order by load_factor desc limit $limit
-    """, {"iata": iata.upper(), "start": w.start, "end": w.end, "min": min_departures, "limit": limit}).df()
+    """, {"codes": source_codes(iata), "start": w.start, "end": w.end, "min": min_departures, "limit": limit}).df()

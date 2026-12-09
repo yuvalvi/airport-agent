@@ -55,3 +55,12 @@ def test_agent_repairs_ungrounded_figures_once():
 def test_tool_values_ignore_booleans_and_read_numbers_in_text():
     vals = tool_values([RESULT])
     assert 3000.0 in vals and 0.0 not in vals
+
+
+def test_eval_flags_score_comparisons_across_tiers():
+    from tests.eval_questions import cross_tier_claims
+    hubs = {"BOS": "large", "BDL": "medium", "PVD": "small", "PWM": "small"}
+    assert cross_tier_claims("BDL has a slightly higher score (66.4) than BOS (65.5).", hubs)
+    assert cross_tier_claims("PWM outscores BDL.", hubs)
+    assert not cross_tier_claims("PWM scores higher than PVD among small hubs.", hubs)  # same tier is fine
+    assert not cross_tier_claims("BOS leads the large hubs; BDL leads the medium hubs.", hubs)

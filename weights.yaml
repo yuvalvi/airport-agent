@@ -27,7 +27,8 @@ alternatives:
 
 # Peer groups: "hub" compares each airport with airports of the same FAA hub size
 # (computed from share of US departing passengers); "national" compares with all.
-# Scale is always compared nationally: returns grow with absolute traffic.
+# Every KPI, scale included, is compared within the peer group; absolute size is used across
+# tiers by the shortlist_across_tiers tool instead.
 peer_group: hub
 
 # Airports below this many *scheduled* departing passengers a year are not scored

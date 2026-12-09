@@ -54,17 +54,16 @@ def test_validate_weights_rejects_unknown_and_negative():
     assert validate_weights({"scale": 1})["congestion"] == 0
 
 
-def test_percentiles_are_within_peer_group_except_scale():
+def test_percentiles_are_within_peer_group_including_scale():
     pct = percentiles(kpi_frame(), "hub")
-    # Alone in its group, the large hub is at the 100th percentile of everything peer-based...
-    assert pct.loc[3, "pct_demand_growth"] == 100
-    # ...but scale is national, so it is still the biggest of all four.
-    assert pct.loc[3, "pct_scale"] == 100
-    assert pct.loc[0, "pct_scale"] == 75  # AAA: 3rd of 4 nationally
-    # Among medium hubs, AAA leads every peer signal...
-    assert pct.loc[0, ["pct_congestion", "pct_capacity_utilization"]].eq(100).all()
-    # ...but demand growth mixes its peer growth rate (100) with passengers added nationally (3rd of 4: 75)
-    assert pct.loc[0, "pct_demand_growth"] == pytest.approx(87.5)
+    # Alone in its group, the large hub is at the 100th percentile of everything.
+    assert pct.loc[3, ["pct_demand_growth", "pct_scale"]].eq(100).all()
+    # Among the three medium hubs, AAA is biggest and leads every signal; scale spreads 33-100 within the
+    # tier, so its weight actually moves a rank (a national percentile was near-constant inside a tier).
+    assert pct.loc[0, ["pct_scale", "pct_demand_growth", "pct_congestion"]].eq(100).all()
+    assert pct.loc[2, "pct_scale"] == pytest.approx(100 / 3)
+    # With no peer group, percentiles are national.
+    assert percentiles(kpi_frame(), None).loc[0, "pct_scale"] == 75
 
 
 def test_weighted_score_ignores_missing_kpis_instead_of_zeroing_them():
