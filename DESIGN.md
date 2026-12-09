@@ -17,7 +17,7 @@ BTS On-Time├─► etl/download.py ─► etl/build_db.py ─► DuckDB ──
 OurAirports│                                                    │ agent/tools.py (9 tools) │◄── FAA NAS Status (live)
 Census    ─┘                                                    └────────────┬─────────────┘
                                                                              │ JSON: data, source, as_of, caveats
-                                                                          LLM (Gemini / Claude)
+                                                                            LLM (Gemini)
                                                                              │
                                                                   app.py (Streamlit chat, voice)
 ```
@@ -25,7 +25,7 @@ Census    ─┘                                                    └───
 - **Data layer.** Public datasets are downloaded once and loaded into a single DuckDB file. BTS publishes these as bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Data that changes minute to minute (FAA delay programs, closures) is fetched live.
 - **Scoring layer.** Pure Python and SQL. Same inputs, same outputs; unit-tested.
 - **Tool layer.** Nine functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
-- **Agent layer.** A tool-calling loop with conversation memory. The provider is a setting: Gemini (free tier, default) or Claude (paid). If no model is available, the chat says so and how to fix it; it does not guess.
+- **Agent layer.** A tool-calling loop with conversation memory. The model is Gemini (free tier); the tool schemas are provider-neutral, so another model would be one small class. If no model is available, the chat says so and how to fix it; it does not guess.
 - **UI.** Streamlit chat with an evidence panel showing every tool call behind the last answer, and voice input. Custom weights are set by asking the agent ("weight growth more").
 
 ## 3. Data

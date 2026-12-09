@@ -50,7 +50,7 @@ agent: Agent = st.session_state.agent
 def transcribe(audio_bytes: bytes) -> str | None:
     """Voice input: Gemini transcribes the recording (same free key, no extra package)."""
     if agent.mode != "gemini":
-        st.warning("Voice needs the Gemini provider (GEMINI_API_KEY in .env).")
+        st.warning("Voice needs GEMINI_API_KEY in .env.")
         return None
     from google.genai import types
     llm = agent.llm
@@ -102,7 +102,7 @@ def answer_pending() -> None:
 # ---------- sidebar ----------
 with st.sidebar:
     st.header("Airport Investment Agent")
-    mode_label = {"gemini": "Gemini (free tier)", "claude": "Claude", "unavailable": "Not configured"}[agent.mode]
+    mode_label = {"gemini": "Gemini (free tier)", "unavailable": "Not configured"}[agent.mode]
     st.markdown(f"**Model:** {mode_label}")
     if agent.setup_error:
         st.caption(agent.setup_error)

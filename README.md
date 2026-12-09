@@ -23,12 +23,9 @@ uv run python -m etl.build_db        # builds data/airports.duckdb
 uv run streamlit run app.py          # opens the chat at http://localhost:8501
 ```
 
-### Choose the model (in `.env`)
+### The model
 
-| `LLM_PROVIDER` | Cost | What you need |
-|---|---|---|
-| `gemini` (default) | Free tier | A free key from [Google AI Studio](https://aistudio.google.com/apikey) in `GEMINI_API_KEY` |
-| `claude` | Paid | `ANTHROPIC_API_KEY`, and `uv sync --extra claude` |
+The agent runs on Gemini's free tier: put a free key from [Google AI Studio](https://aistudio.google.com/apikey) in `GEMINI_API_KEY` in `.env` (no card needed).
 
 If the model is unavailable (no key, quota used up, network), the app says so in the chat and how to fix it. No keys are stored in this repository, and every data source works without one.
 
@@ -45,7 +42,7 @@ Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB
 | Data | `etl/` | Downloads BTS T-100 Segment (5 years), BTS On-Time Performance (12 months), OurAirports, Census county population; builds `data/airports.duckdb` |
 | Scoring | `scoring/`, `weights.yaml` | Five KPIs → peer-group percentiles → weighted Investment Opportunity Score (0-100), feasibility penalties, confidence, sensitivity check |
 | Tools | `agent/tools.py`, `agent/live.py` | 9 functions the model can call; each returns data + sources + data period + caveats |
-| Agent | `agent/loop.py`, `agent/prompts.py`, `agent/grounding.py` | Tool-calling loop (Gemini or Claude) with conversation memory; every figure in an answer is checked against tool output |
+| Agent | `agent/loop.py`, `agent/prompts.py`, `agent/grounding.py` | Gemini tool-calling loop with conversation memory; every figure in an answer is checked against tool output |
 | UI | `app.py` | Chat with voice input and an evidence panel for the last answer |
 
 ### Investment Opportunity Score
@@ -64,7 +61,7 @@ Each KPI becomes a percentile within the airport's FAA hub-size peer group, weig
 
 ```powershell
 uv run pytest                                            # unit + integration tests (no model needed)
-uv run python -m tests.eval_questions --provider gemini  # the exam questions end to end, live model
+uv run python -m tests.eval_questions                    # the exam questions end to end, live Gemini
 ```
 
 ## Data sources

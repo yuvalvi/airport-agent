@@ -15,7 +15,7 @@ The rule: **code computes, the LLM reads and explains.**
 | Background context ("why" questions) | LLM general knowledge, explicitly labeled as background |
 | Voice transcription | Gemini |
 
-The provider is a setting: Gemini (free tier, default) or Claude. With no model available, the chat explains how to add a key instead of answering.
+The model is Gemini (free tier). The tool schemas are provider-neutral, so swapping in another model is one small class. With no key, the chat explains how to add a key instead of answering.
 
 ## Guardrails
 

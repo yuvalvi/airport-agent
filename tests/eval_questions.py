@@ -1,6 +1,6 @@
 """End-to-end evaluation: the four exam questions plus follow-ups, through the configured agent.
 
-Run:  uv run python -m tests.eval_questions [--provider gemini|claude]
+Run:  uv run python -m tests.eval_questions   (needs GEMINI_API_KEY)
 Writes docs/eval_results.md with each answer, the tools called and any grounding note.
 
 Each question is checked three ways:
@@ -15,7 +15,6 @@ Each question is checked three ways:
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 import time
@@ -71,11 +70,8 @@ def cross_tier_claims(text: str, hubs: dict[str, str]) -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", default=None)
-    args = ap.parse_args()
-    agent = Agent(provider=args.provider)
-    lines = [f"# Eval run: provider `{agent.mode}`", "",
+    agent = Agent()
+    lines = [f"# Eval run: model `{agent.mode}`", "",
              "Checks per question: expected **tools** called; **content** regexes matched; **grounding** = "
              "every figure in the answer matches a tool value from the conversation (`agent/grounding.py`); **tiers** = "
              "no sentence compares scores of airports in different hub tiers.", ""]

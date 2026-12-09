@@ -1,16 +1,14 @@
-"""The agent: a tool-calling loop over a swappable model provider.
+"""The agent: a Gemini tool-calling loop (free tier, GEMINI_API_KEY in .env).
 
-LLM_PROVIDER in .env picks the model:
-  gemini  Google Gemini via google-genai (free tier)          default
-  claude  Anthropic Claude via anthropic (paid)               optional extra
+The tool schemas in tools.py are provider-neutral: another model would be one small
+class with the same ask() method as GeminiProvider.
 
-If no model is configured (missing key or package) or a call fails (quota, network),
+If no key is configured or a call fails (quota, network),
 the agent says so plainly in the chat instead of guessing; the app keeps running.
 """
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field
 from typing import Callable
@@ -113,42 +111,6 @@ class GeminiProvider:
 DEFAULT_GEMINI = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash"
 
 
-class ClaudeProvider:
-    name = "claude"
-
-    def __init__(self) -> None:
-        import anthropic  # optional: uv sync --extra claude
-        if not os.getenv("ANTHROPIC_API_KEY", "").strip():
-            raise RuntimeError("ANTHROPIC_API_KEY is empty in .env")
-        self.client = anthropic.Anthropic()
-        self.model = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5").strip()
-        self.tools = [{"name": s["name"], "description": s["description"], "input_schema": s["parameters"]}
-                      for s in SCHEMAS]
-        self.history: list[dict] = []
-
-    def ask(self, question: str, progress: Progress = _noop) -> Answer:
-        messages = self.history + [{"role": "user", "content": question}]
-        calls: list[dict] = []
-        for _ in range(MAX_TOOL_ROUNDS):
-            progress(f"Asking {self.model}…")
-            resp = self.client.messages.create(model=self.model, max_tokens=2048, system=SYSTEM_PROMPT,
-                                               tools=self.tools, messages=messages)
-            messages.append({"role": "assistant", "content": resp.content})
-            uses = [b for b in resp.content if b.type == "tool_use"]
-            if not uses:
-                self.history = messages
-                return Answer("".join(b.text for b in resp.content if b.type == "text"), calls, self.name)
-            results = []
-            for u in uses:
-                progress(f"Calling {describe_call(u.name, u.input)}")
-                result = call_tool(u.name, u.input)
-                calls.append({"name": u.name, "args": u.input, "result": result})
-                results.append({"type": "tool_result", "tool_use_id": u.id, "content": json.dumps(result)})
-            messages.append({"role": "user", "content": results})
-        self.history = messages
-        return Answer("I needed too many tool calls to answer that; please narrow the question.", calls, self.name)
-
-
 REPAIR_PROMPT = ("Check before I read this: these figures in your answer match no tool result in this "
                  "conversation: {figures}. Replace each with the value the tools returned, or remove it if no tool "
                  "gives it (background facts must be labelled as background). Reply with the full corrected answer "
@@ -163,18 +125,14 @@ class Agent:
     correct them; anything still unmatched is flagged in the answer's note.
     """
 
-    def __init__(self, provider: str | None = None) -> None:
-        self.requested = (provider or os.getenv("LLM_PROVIDER", "gemini")).strip().lower()
+    def __init__(self) -> None:
         self.llm = None
         self.setup_error: str | None = None
         self.seen: list = []  # tool results and arguments so far, for the grounding check
-        if self.requested in ("gemini", "claude"):
-            try:
-                self.llm = GeminiProvider() if self.requested == "gemini" else ClaudeProvider()
-            except Exception as e:  # missing key or package: the chat explains how to fix it
-                self.setup_error = f"{self.requested} unavailable: {e}."
-        else:
-            self.setup_error = f"Unknown LLM_PROVIDER '{self.requested}'; use gemini or claude."
+        try:
+            self.llm = GeminiProvider()
+        except Exception as e:  # missing key: the chat explains how to fix it
+            self.setup_error = f"Gemini unavailable: {e}."
 
     @property
     def mode(self) -> str:
