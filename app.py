@@ -167,30 +167,29 @@ if sent:
     if question:
         ask(question)
 
-# ---------- evidence + leaderboard ----------
+# ---------- evidence, plus a collapsed what-if leaderboard ----------
 with side_col, st.container(key="sidepanel"):
-    tab_ev, tab_lb = st.tabs(["Evidence for last answer", "Leaderboard"])
+    st.markdown("**Evidence for last answer**")
+    last = next((m for m in reversed(st.session_state.messages) if m["role"] == "assistant"), None)
+    if not last or not last.get("calls"):
+        st.caption("The tools the agent called, their sources and caveats appear here.")
+    else:
+        for c in last["calls"]:
+            res = c["result"] or {}
+            with st.expander(f"{c['name']}({json.dumps(c['args'])})", expanded=False):
+                if res.get("error"):
+                    st.error(res["error"])
+                st.markdown(f"**Data period:** {res.get('as_of', 'n/a')}")
+                if res.get("source"):
+                    st.markdown("**Sources:** " + "; ".join(res["source"]))
+                for cav in res.get("caveats", []):
+                    st.markdown(f"- {cav}")
+                st.json(res.get("data"), expanded=False)
 
-    with tab_ev:
-        last = next((m for m in reversed(st.session_state.messages) if m["role"] == "assistant"), None)
-        if not last or not last.get("calls"):
-            st.caption("The tools the agent called, their sources and caveats appear here.")
-        else:
-            for c in last["calls"]:
-                res = c["result"] or {}
-                with st.expander(f"{c['name']}({json.dumps(c['args'])})", expanded=False):
-                    if res.get("error"):
-                        st.error(res["error"])
-                    st.markdown(f"**Data period:** {res.get('as_of', 'n/a')}")
-                    if res.get("source"):
-                        st.markdown("**Sources:** " + "; ".join(res["source"]))
-                    for cav in res.get("caveats", []):
-                        st.markdown(f"- {cav}")
-                    st.json(res.get("data"), expanded=False)
-
-    with tab_lb:
+    st.divider()
+    with st.expander("Try your own weights", expanded=False):
         cfg = load_config()
-        st.caption("Re-rank with your own weights. Deterministic: no model involved.")
+        st.caption("Re-rank without the model: the same deterministic scoring the agent uses.")
         region = st.selectbox("Region", ["All US", *sorted(r.title() for r in REGIONS)])
         hub = st.selectbox("Hub size", ["Any", "large", "medium", "small", "nonhub"])
         weights = {k: st.slider(k.replace("_", " ").capitalize(), 0, 50, int(cfg.weights[k]), key=f"w_{k}")
@@ -199,19 +198,12 @@ with side_col, st.container(key="sidepanel"):
             st.warning("Set at least one weight above zero.")
         else:
             out = rank_airports(region=None if region == "All US" else region,
-                                hub=None if hub == "Any" else hub, weights=weights, top_n=10)
+                                hub=None if hub == "Any" else hub, weights=weights, top_n=5)
             rows = out["data"] or []
             if rows:
-                df = pd.DataFrame(rows)[["hub", "rank_in_this_answer_within_tier", "iata", "name", "score",
-                                         "confidence", "pax_12m", "pax_cagr_3y", "load_factor", "avg_taxi_out"]]
-                df = df.rename(columns={"rank_in_this_answer_within_tier": "#", "pax_12m": "passengers",
-                                        "pax_cagr_3y": "growth/yr",
-                                        "load_factor": "load factor", "avg_taxi_out": "taxi-out min"})
-                st.dataframe(df, hide_index=True, use_container_width=True, column_config={
-                    "growth/yr": st.column_config.NumberColumn(format="percent"),
-                    "load factor": st.column_config.NumberColumn(format="percent"),
-                    "passengers": st.column_config.NumberColumn(format="compact"),
-                    "taxi-out min": st.column_config.NumberColumn(format="%.1f"),
-                })
-            for cav in out["caveats"]:
-                st.caption(cav)
+                for tier in dict.fromkeys(r["hub"] for r in rows):  # tiers in ranked order
+                    table = [f"| {tier.capitalize()} | Score | Pax |", "|---|---|---|"]
+                    table += [f"| {r['rank_in_this_answer_within_tier']}. {r['iata']} | {r['score']:.0f} | "
+                              f"{r['pax_12m'] / 1e6:.1f}M |" for r in rows if r["hub"] == tier]
+                    st.markdown("\n".join(table))
+                st.caption("Top 5 per hub tier. Scores compare an airport only with its own tier.")
