@@ -22,7 +22,7 @@ Census    ─┘                                                    └───
                                                                   app.py (Streamlit chat, voice)
 ```
 
-- **Data layer.** Public datasets are downloaded once and loaded into a single DuckDB file. BTS publishes these as bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Nothing is fetched live: every answer comes from the database, so it can be reproduced. Live FAA delay status was left out on purpose: today's delays say nothing about whether a renovation pays off.
+- **Data layer.** `etl/download.py` pulls the data programmatically from public, keyless endpoints (BTS TranStats, OurAirports, US Census) and `etl/build_db.py` loads it into a single DuckDB file. It runs as a batch rather than per question: BTS publishes bulk monthly files, not a query API, and ranking needs every airport (percentiles), so per-question fetching would download the same files more slowly. Every answer comes from that database, so it can be reproduced. Live FAA delay status was left out on purpose: today's delays say nothing about whether a renovation pays off.
 - **Scoring layer.** Pure Python and SQL. Same inputs, same outputs; unit-tested.
 - **Tool layer.** Eight functions the model can call. Each returns the data plus its sources, data period and caveats, so the model always has the provenance it must quote.
 - **Agent layer.** A tool-calling loop with conversation memory. The model is Gemini (free tier); the tool schemas are provider-neutral, so another model would be one small class. If no model is available, the chat says so and how to fix it; it does not guess.

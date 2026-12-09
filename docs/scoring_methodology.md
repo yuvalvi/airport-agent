@@ -30,7 +30,7 @@ score = Σ weight_k × percentile_k / Σ weight_k (over KPIs with data) − feas
 - **Feasibility penalties** (curated, in `weights.yaml`) subtract points where expansion is capped by rule or geography regardless of demand: SNA (curfew and court-settled passenger cap), DCA and LGA (perimeter rules and slots), BOS and SAN (site constraints), JFK and EWR (peak-hour slots). These are labeled as assumptions in every answer that uses them.
 - **Custom weights.** An analyst (or the model, on a follow-up such as "weight growth more") can pass any relative weights; KPIs left out get 0. Answers that use them say so.
 - **Confidence:** high = all KPIs present and 10+ months of on-time data; medium = one KPI missing or fewer on-time months; low = two or more missing.
-- **Sensitivity:** every ranking is recomputed under two alternative weightings (growth-heavy, congestion-heavy). If the top 3 changes, the answer says the ranking is weight-sensitive.
+- **Sensitivity:** every ranking within tiers (`rank_airports`) is recomputed under two alternative weightings (growth-heavy, congestion-heavy). If the top 3 changes, the answer says the ranking is weight-sensitive.
 
 ## Rankings are made within each hub tier
 
@@ -49,7 +49,7 @@ The tool reports the pick under each measure and whether they agree. Nationally 
 
 **Known limits of the pick:**
 
-- **It is size-led by design.** Among each tier's leaders, the biggest absolute opportunity wins, so the pick is the region's large hub in 13 of 14 regions. That matches the question an investor asks ("where does the money serve the most passengers?"). Gating the shortlist on national tier rank would make the score count more, but would drop BOS (#10 of 30 large hubs) from New England, a worse answer.
+- **It is size-led by design.** Among each tier's leaders, the biggest absolute opportunity wins, so the pick is the region's large hub in 7 of the 8 named regions (the Pacific Northwest, which has no large hub, picks PDX). That matches the question an investor asks ("where does the money serve the most passengers?"). Gating the shortlist on national tier rank would make the score count more, but would drop BOS (#10 of 30 large hubs) from New England, a worse answer.
 - **Passengers added may include pandemic recovery.** Growth is measured against Sep 2022 – Aug 2023. ORD's +7.1M leads the country but its seat gap is 0 (its planes aren't full), which suggests recovery more than unmet demand. Without 2019 data the two can't be separated, so the answer reports the seat-gap pick (DFW) alongside and the tool states the caveat.
 - **The score is not shown in the shortlist**, only each airport's US rank in its tier ("10 of 30 US large hubs"), so an answer can't compare scores across tiers.
 - **Same-tier choices** ("BOS or JFK") use the normal ranking instead: their scores are directly comparable.

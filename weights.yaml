@@ -1,10 +1,11 @@
 # Investment Opportunity Score configuration.
-# Every KPI is turned into a percentile (0-100) within the airport's peer group,
-# then combined with these weights. Weights must sum to 100.
+# Every KPI is turned into a percentile (0-100) within the airport's FAA hub tier
+# (large, medium, small, nonhub), then combined with these weights. Weights can be on
+# any scale; the score divides by their total.
 
 weights:
-  demand_growth: 25        # 3-year CAGR of departing passengers (T-100)
-  congestion: 25           # taxi-out, % departures delayed 15+ min, cancellations, ops per runway
+  demand_growth: 25        # 3-year growth rate and passengers added (T-100)
+  congestion: 25           # taxi-out, % departures delayed 15+ min, NAS cancellations, ops per runway
   capacity_utilization: 20 # load factor = passengers / seats on passenger flights
   scale: 15                # log of annual departing passengers
   catchment_growth: 15     # population change within 60 mi since 2020 (Census)
@@ -24,12 +25,6 @@ alternatives:
     capacity_utilization: 25
     scale: 15
     catchment_growth: 5
-
-# Peer groups: "hub" compares each airport with airports of the same FAA hub size
-# (computed from share of US departing passengers); "national" compares with all.
-# Every KPI, scale included, is compared within the peer group; absolute size is used across
-# tiers by the shortlist_across_tiers tool instead.
-peer_group: hub
 
 # Airports below this many *scheduled* departing passengers a year are not scored
 # (FAA's threshold for a primary commercial service airport is 10,000 enplanements).

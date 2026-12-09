@@ -26,10 +26,10 @@ The model is Gemini (free tier). The tool schemas are provider-neutral, so swapp
 
 ## Grounding check
 
-`agent/grounding.py` enforces the prompt rule in code. Every figure in an LLM answer (82%, 21.0M, 16.1 min, 89th percentile) must round to a value that some tool returned in the conversation. Unmatched figures go back to the model once to correct; anything still unmatched is flagged under the answer.
+`agent/grounding.py` enforces the prompt rule in code. Every figure in an LLM answer (82%, 2.71%, 21.0M, 16.1 min, 89th percentile) must round to a value that some tool returned in the conversation. Percentages are matched as shares (0.82 → 82%) or as values already in percent; plain numbers must match as they are. Unmatched figures go back to the model once to correct; anything still unmatched is flagged under the answer.
 
 It earned its place on the first run: Gemini stated LAX's taxi-out as 21.9 min when the tool returned 18.2.
 
-The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 254/254 figures grounded and every cross-tier answer naming the tool's pick.
+The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 248 of 249 figures grounded and every cross-tier answer naming the tool's pick. The one flagged figure is a real copying error: Gemini wrote XNA's 1,265,597 passengers as 1,265,975, and the answer shows it as unverified.
 
-**Limits:** it checks numbers, not claims made in words, and a figure that happens to equal some unrelated tool value would pass.
+**Limits:** it checks numbers, not claims made in words. Small whole numbers with no unit (list positions, "3-year", "2 runways") are skipped, and a figure that happens to equal some unrelated tool value would pass.

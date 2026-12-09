@@ -1,6 +1,6 @@
 # Airport Investment Intelligence Agent
 
-A chat agent that helps analysts find US airports where a renovation adding flight and passenger capacity is most likely to pay off. Public BTS, OurAirports and Census data feed a **deterministic scoring engine**; the language model only chooses which tool to call and explains the numbers those tools return. Every answer states its data period, assumptions and confidence.
+A chat agent that helps analysts find US airports where a renovation adding flight and passenger capacity is most likely to pay off. Data is pulled programmatically from public, keyless endpoints (BTS TranStats, OurAirports, US Census) and feeds a **deterministic scoring engine**; the language model only chooses which tool to call and explains the numbers those tools return. Every answer states its data period, assumptions and confidence.
 
 It answers questions such as:
 
@@ -35,7 +35,7 @@ If the model is unavailable (no key, quota used up, network), the app says so in
 Public data ──► etl/download.py ──► etl/build_db.py ──► DuckDB ──► scoring/ (KPIs + score) ──► agent/tools.py ◄──► LLM ◄──► app.py (chat)
 ```
 
-Every answer comes from the database built once by the ETL; nothing is fetched live at question time.
+`etl/download.py` pulls the data from the public endpoints in one batch, because BTS publishes bulk monthly files rather than a query API and the percentiles need every airport at once. Answers then come from that database, so they are fast and reproducible.
 
 | Layer | Files | What it does |
 |---|---|---|

@@ -20,6 +20,16 @@ def test_invented_figures_are_flagged():
     assert g.ungrounded == ["4.2M", "35%"]  # 2030 is a year, skipped
 
 
+def test_small_percentages_and_decimals_are_checked():
+    g = check("Growth is 2.5% a year, or 9.9 percent; taxi-out rose 1.5 min.", [RESULT])
+    assert g.checked == 3 and g.ungrounded == ["9.9 percent", "1.5"]
+
+
+def test_plain_numbers_do_not_match_shares_times_100():
+    # load_factor 0.8123 grounds "81%" but must not ground a bare "81.2 min"
+    assert check("Taxi-out is 81.2 min.", [RESULT]).ungrounded == ["81.2"]
+
+
 def test_small_counts_and_question_numbers_are_skipped():
     g = check("The top 3 airports over 3 years; you asked about 2,500 miles.", [RESULT],
               question="What changes at 2,500 miles?")

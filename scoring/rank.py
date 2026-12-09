@@ -2,7 +2,7 @@
 
 score = sum(weight_k * percentile_k) / sum(weight_k over KPIs with data) - penalty
 
-Percentiles are taken within the airport's peer group (FAA hub size by default),
+Percentiles are taken within the airport's FAA hub tier (its peer group),
 so a medium hub is compared with medium hubs, not with LAX. Because the score is
 relative to peers, rankings are also made within each hub tier: a 78 for a nonhub
 and a 62 for a large hub are not comparable numbers.
@@ -38,7 +38,6 @@ KPI_COLUMNS = {
 class Config:
     weights: dict[str, float]
     alternatives: dict[str, dict[str, float]] = field(default_factory=dict)
-    peer_group: str = "hub"
     min_passengers: int = 10_000
     penalties: dict[str, dict] = field(default_factory=dict)
 
@@ -48,7 +47,6 @@ def load_config(path: Path | str = CONFIG_PATH) -> Config:
     return Config(
         weights=raw["weights"],
         alternatives=raw.get("alternatives", {}),
-        peer_group=raw.get("peer_group", "hub"),
         min_passengers=raw.get("min_passengers", 10_000),
         penalties=raw.get("feasibility_penalties", {}) or {},
     )
@@ -67,10 +65,10 @@ def validate_weights(weights: dict[str, float]) -> dict[str, float]:
 HUB_ORDER = ["large", "medium", "small", "nonhub"]
 
 
-def percentiles(df: pd.DataFrame, group: str | None) -> pd.DataFrame:
-    """Percentile (0-100) of every KPI column within the peer group, higher = stronger investment signal.
+def percentiles(df: pd.DataFrame) -> pd.DataFrame:
+    """Percentile (0-100) of every KPI column within the airport's hub tier, higher = stronger signal.
 
-    Every KPI, scale and passengers added included, is compared within the peer group. Rankings are made
+    Every KPI, scale and passengers added included, is compared within the tier. Rankings are made
     within tiers, so a national percentile would be near-constant inside a tier (large hubs all sit at
     93-100 on national scale) and its weight would do almost nothing. Absolute size is handled across
     tiers by tools.shortlist_across_tiers instead.
@@ -78,9 +76,7 @@ def percentiles(df: pd.DataFrame, group: str | None) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
     cols = sorted({c for cs in KPI_COLUMNS.values() for c in cs})
     for c in cols:
-        s = df[c]
-        ranked = s.groupby(df[group]).rank(pct=True) if group else s.rank(pct=True)
-        out[c] = ranked * 100
+        out[c] = df[c].groupby(df["hub"]).rank(pct=True) * 100
     for kpi, cs in KPI_COLUMNS.items():
         out[f"pct_{kpi}"] = out[cs].mean(axis=1, skipna=True)  # NaN only if every part is missing
     return out[[f"pct_{k}" for k in KPIS]]
@@ -107,17 +103,16 @@ def confidence(row: pd.Series) -> str:
 
 
 def score_airports(con: duckdb.DuckDBPyConnection, config: Config | None = None,
-                   weights: dict[str, float] | None = None, peer_group: str | None = None,
+                   weights: dict[str, float] | None = None,
                    kpis: pd.DataFrame | None = None) -> pd.DataFrame:
     """Score every eligible US airport. Returns KPIs, percentiles, score, rank and confidence."""
     cfg = config or load_config()
     w = validate_weights(weights or cfg.weights)
-    group = peer_group or cfg.peer_group
     df = kpis if kpis is not None else compute_kpis(con, cfg.min_passengers)
     attrs = dict(df.attrs)  # pandas drops attrs on join; restore at the end
     df = df.copy()
 
-    pct = percentiles(df, "hub" if group == "hub" else None)
+    pct = percentiles(df)
     df = df.join(pct)
     df["base_score"] = weighted_score(pct, w)
     df["penalty"] = df.iata.map(lambda c: cfg.penalties.get(c, {}).get("points", 0))
@@ -129,17 +124,16 @@ def score_airports(con: duckdb.DuckDBPyConnection, config: Config | None = None,
     for name, alt in cfg.alternatives.items():
         df[f"score_{name}"] = (weighted_score(pct, alt) - df.penalty).clip(0, 100).round(1)
 
-    df.attrs.update(attrs, weights=w, peer_group=group)
+    df.attrs.update(attrs, weights=w)
     df = _tier_sort(df)
     df["tier_rank"] = df.groupby("_tier").cumcount() + 1  # position among all US airports of its tier
     return df.drop(columns="_tier")
 
 
 def _tier_sort(df: pd.DataFrame) -> pd.DataFrame:
-    """Sort by hub tier (large first), then score. With a national peer group there is one tier."""
+    """Sort by hub tier (large first), then score."""
     attrs = dict(df.attrs)
-    by_hub = df.attrs.get("peer_group", "hub") == "hub"
-    tier = df.hub.map({h: i for i, h in enumerate(HUB_ORDER)}).fillna(len(HUB_ORDER)) if by_hub else 0
+    tier = df.hub.map({h: i for i, h in enumerate(HUB_ORDER)}).fillna(len(HUB_ORDER))
     df = df.assign(_tier=tier).sort_values(["_tier", "score"], ascending=[True, False]).reset_index(drop=True)
     df.attrs.update(attrs)
     return df
@@ -160,9 +154,8 @@ def sensitivity_note(sub: pd.DataFrame, top_n: int = 3) -> str | None:
     alt_cols = [c for c in sub.columns if c.startswith("rank_")]
     if not alt_cols or len(sub) < 2:
         return None
-    groups = sub.groupby("hub") if sub.attrs.get("peer_group", "hub") == "hub" else [("all", sub)]
     changed: dict[str, list[str]] = {}
-    for tier, g in groups:
+    for tier, g in sub.groupby("hub"):
         if len(g) < 2:
             continue
         n = min(top_n, len(g))

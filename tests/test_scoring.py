@@ -55,15 +55,20 @@ def test_validate_weights_rejects_unknown_and_negative():
 
 
 def test_percentiles_are_within_peer_group_including_scale():
-    pct = percentiles(kpi_frame(), "hub")
+    pct = percentiles(kpi_frame())
     # Alone in its group, the large hub is at the 100th percentile of everything.
     assert pct.loc[3, ["pct_demand_growth", "pct_scale"]].eq(100).all()
     # Among the three medium hubs, AAA is biggest and leads every signal; scale spreads 33-100 within the
     # tier, so its weight actually moves a rank (a national percentile was near-constant inside a tier).
     assert pct.loc[0, ["pct_scale", "pct_demand_growth", "pct_congestion"]].eq(100).all()
     assert pct.loc[2, "pct_scale"] == pytest.approx(100 / 3)
-    # With no peer group, percentiles are national.
-    assert percentiles(kpi_frame(), None).loc[0, "pct_scale"] == 75
+
+
+def big_ccc():
+    """The medium hubs, with CCC the largest: growth favours AAA, size favours CCC."""
+    df = kpi_frame()
+    df.loc[2, "log_pax"] = np.log10(7e6)
+    return df
 
 
 def test_weighted_score_ignores_missing_kpis_instead_of_zeroing_them():
@@ -73,17 +78,15 @@ def test_weighted_score_ignores_missing_kpis_instead_of_zeroing_them():
 
 
 def test_weights_change_the_order():
-    df = kpi_frame()
-    pct = percentiles(df, None)
-    growth = weighted_score(pct, {"demand_growth": 1})
-    size = weighted_score(pct, {"scale": 1})
-    assert df.iata[growth.idxmax()] == "AAA"
-    assert df.iata[size.idxmax()] == "LRG"
+    df = big_ccc()
+    medium = df.hub == "medium"
+    pct = percentiles(df)[medium]
+    assert df.iata[weighted_score(pct, {"demand_growth": 1}).idxmax()] == "AAA"
+    assert df.iata[weighted_score(pct, {"scale": 1}).idxmax()] == "CCC"
 
 
 def test_penalty_lowers_score_and_reason_is_kept():
-    cfg = Config(weights=EQUAL, peer_group="hub",
-                 penalties={"AAA": {"points": 30, "reason": "curfew"}})
+    cfg = Config(weights=EQUAL, penalties={"AAA": {"points": 30, "reason": "curfew"}})
     s = score_airports(None, config=cfg, kpis=kpi_frame()).set_index("iata")
     no_pen = score_airports(None, config=Config(weights=EQUAL), kpis=kpi_frame()).set_index("iata")
     assert s.loc["AAA", "score"] == pytest.approx(no_pen.loc["AAA", "score"] - 30)
@@ -103,21 +106,20 @@ def test_confidence_drops_when_data_is_missing():
 
 
 def test_rank_subset_and_sensitivity_note():
-    # National peer group: otherwise LRG, alone among large hubs, tops every weighting.
-    cfg = Config(weights=EQUAL, peer_group="national",
-                 alternatives={"size_only": {"scale": 1}, "growth_only": {"demand_growth": 1}})
-    s = score_airports(None, config=cfg, kpis=kpi_frame())
-    sub = rank_subset(s, ["aaa", "bbb", "lrg"])
+    # Three medium hubs: AAA leads on equal weights, CCC (the largest) leads on size alone.
+    cfg = Config(weights=EQUAL, alternatives={"size_only": {"scale": 1}, "growth_only": {"demand_growth": 1}})
+    s = score_airports(None, config=cfg, kpis=big_ccc())
+    sub = rank_subset(s, ["aaa", "bbb", "ccc"])
     assert list(sub["rank"]) == [1, 2, 3]
     assert sub.iata.iloc[0] == "AAA"
-    assert sub.set_index("iata").loc["LRG", "rank_size_only"] == 1
+    assert sub.set_index("iata").loc["CCC", "rank_size_only"] == 1
     note = sensitivity_note(sub, top_n=1)
     assert "size_only" in note and "weight-sensitive" in note
 
 
 def test_hub_peer_group_ranks_within_tiers_large_first():
     # A small airport's peer-relative score must never be ranked above a large hub's.
-    s = score_airports(None, config=Config(weights=EQUAL, peer_group="hub"), kpis=kpi_frame())
+    s = score_airports(None, config=Config(weights=EQUAL), kpis=kpi_frame())
     assert s.iata.iloc[0] == "LRG" and s.tier_rank.iloc[0] == 1
     assert list(s[s.hub == "medium"].tier_rank) == [1, 2, 3]
     sub = rank_subset(s, ["aaa", "ccc", "lrg"])

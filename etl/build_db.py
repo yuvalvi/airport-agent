@@ -4,7 +4,7 @@ Run from the repo root after etl.download:  uv run python -m etl.build_db
 
 Tables
   airports          US airports with an IATA code that appear in T-100 (OurAirports)
-  runways           open runway count and longest runway per airport
+  runways           open runway count per airport
   t100              route-month rows from T-100 Segment, all carriers
   ontime_monthly    per origin airport and month: flights, delays, cancellations, taxi-out
   catchment         population within CATCHMENT_MI of each airport, 2020 and latest year
@@ -27,7 +27,7 @@ DB = ROOT / "data" / "airports.duckdb"
 
 CATCHMENT_MI = 60  # assumption: a typical drive-to-airport radius
 
-ONTIME_COLS = ["Year", "Month", "Origin", "DepDel15", "TaxiOut", "Cancelled", "Diverted", "CancellationCode"]
+ONTIME_COLS = ["Year", "Month", "Origin", "DepDel15", "TaxiOut", "Cancelled", "CancellationCode"]
 
 
 def load_airports() -> pd.DataFrame:
@@ -84,9 +84,7 @@ def load_ontime() -> pd.DataFrame:
             flights=("Origin", "size"),
             dep_del15=("DepDel15", "sum"),
             cancelled=("Cancelled", "sum"),
-            cancelled_weather=("CancellationCode", lambda s: (s == "B").sum()),
-            cancelled_nas=("CancellationCode", lambda s: (s == "C").sum()),
-            diverted=("Diverted", "sum"),
+            cancelled_nas=("CancellationCode", lambda s: (s == "C").sum()),  # C = National Airspace System
             taxi_out_sum=("TaxiOut", "sum"),
             taxi_out_n=("TaxiOut", "count"),
         ).reset_index()

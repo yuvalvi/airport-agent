@@ -9,8 +9,15 @@ import streamlit.components.v1 as components
 
 from agent.loop import Agent
 from agent.tools import _as_of
+from scoring.db import DB_PATH
 
 st.set_page_config(page_title="Airport Investment Agent", page_icon="✈️", layout="wide")
+
+if not DB_PATH.exists():  # the database is built locally from public sources, not shipped in the repo
+    st.error("No database yet. Build it once from the public BTS, OurAirports and Census sources "
+             "(about 15-30 minutes):\n\n"
+             "`uv run python -m etl.download`\n\n`uv run python -m etl.build_db`\n\nThen reload this page.")
+    st.stop()
 
 # Wide markdown tables scroll inside their own column instead of spilling over the evidence panel.
 st.markdown("""<style>

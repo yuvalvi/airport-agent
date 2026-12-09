@@ -29,19 +29,13 @@ ALL_SOURCES = [SRC_T100, SRC_ONTIME, SRC_OURAIRPORTS, SRC_CENSUS]
 REGIONS = {
     "new england": ["ME", "NH", "VT", "MA", "RI", "CT"],
     "mid-atlantic": ["NY", "NJ", "PA"],
-    "middle atlantic": ["NY", "NJ", "PA"],
-    "south atlantic": ["DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL"],
     "southeast": ["VA", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY"],
     "midwest": ["OH", "IN", "IL", "MI", "WI", "MN", "IA", "MO", "ND", "SD", "NE", "KS"],
     "southwest": ["AZ", "NM", "TX", "OK"],
     "mountain": ["MT", "ID", "WY", "CO", "NM", "AZ", "UT", "NV"],
     "west coast": ["CA", "OR", "WA"],
-    "pacific": ["CA", "OR", "WA", "AK", "HI"],
     "pacific northwest": ["OR", "WA", "ID"],
-    "texas": ["TX"],
-    "california": ["CA"],
-    "florida": ["FL"],
-}
+}  # single states ("Texas", "TX") are resolved through STATE_NAMES
 
 # City nicknames that don't match an airport's municipality name.
 ALIASES = {
@@ -68,7 +62,7 @@ STATE_NAMES = {
 ROW_COLS = [
     "iata", "name", "city", "state", "hub", "rank", "score", "tier_rank", "confidence",
     "pax_12m", "pax_cagr_3y", "added_pax_3y", "new_service", "load_factor", "avg_taxi_out", "del15_rate", "cancel_rate",
-    "cancel_nas_rate", "ops_per_runway", "runways", "completion_rate", "catchment_growth", "penalty", "penalty_reason",
+    "cancel_nas_rate", "ops_per_runway", "runways", "catchment_growth", "penalty", "penalty_reason",
     *[f"pct_{k}" for k in KPIS], "missing_kpis",
 ]
 
@@ -264,15 +258,13 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
     caveats.append("Ranked within FAA hub tiers (large, medium, small, nonhub). Scores are relative to hub-size "
                    "peers, so compare them only within a tier; pax_12m and added_pax_3y show absolute size. "
                    "To choose one airport across tiers, use shortlist_across_tiers.")
-    note = sensitivity_note(sub)
-    if note:
-        caveats.append(note)
+    sensitivity = sensitivity_note(sub)  # a top-level field, not a caveat, so the answer reports it
     if weights:
         caveats.append(f"Custom weights used: {dict(key)}.")
     top = sub[sub["rank"] <= max(1, int(top_n))]
     data = [{**r, "alt_ranks": {c[5:]: int(top.loc[i, c]) for c in top.columns if c.startswith("rank_")}}
             for i, r in zip(top.index, _rows(top))]
-    return _envelope(data, ALL_SOURCES, caveats, weights=s.attrs["weights"], total_ranked=len(sub),
+    return _envelope(data, ALL_SOURCES, caveats, sensitivity=sensitivity, weights=s.attrs["weights"], total_ranked=len(sub),
                      per_tier=sub.hub.value_counts().to_dict(), units=UNIT_NOTES)
 
 
@@ -381,7 +373,6 @@ def unmet_demand(iata: str, target_load_factor: float = 0.80) -> dict:
         "passengers_12m": r.pf_pax_12m,
         "extra_seats_needed_for_target_load_factor": seats_needed,
         "target_load_factor": target_load_factor,
-        "completion_rate_scheduled_flights": r.completion_rate,
         "del15_rate": r.del15_rate,
         "cancel_rate": r.cancel_rate,
         "cancel_rate_airspace_system": r.get("cancel_nas_rate"),

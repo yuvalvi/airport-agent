@@ -25,7 +25,7 @@ from agent.loop import Agent
 # Follow-ups continue the same conversation.
 SCRIPT = [
     ("Which airports in New England are strong candidates for terminal expansion?",
-     {"rank_airports"}, [r"BOS", r"BDL", r"(?i)large"]),
+     {"rank_airports"}, [r"BOS", r"BDL", r"(?i)large", r"(?i)sensitiv|robust"]),
     ("Why does Boston lead the large hubs, and how does Bradley compare?",
      set(), [r"BOS|Boston", r"BDL|Bradley", r"(?i)percentile"]),
     ("Re-rank them with growth weighted much more heavily.",
