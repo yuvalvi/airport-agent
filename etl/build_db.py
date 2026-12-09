@@ -52,9 +52,9 @@ def load_runways(airports: pd.DataFrame) -> pd.DataFrame:
     r = r[(r.closed == 0) & r.airport_ident.isin(airports.ourairports_ident)]
     # Skip helipads and water lanes; they add no airline capacity
     r = r[~r.le_ident.fillna("").str.startswith("H") & ~r.surface.fillna("").str.upper().str.contains("WATER")]
-    g = r.groupby("airport_ident").agg(runways=("id", "count"), longest_runway_ft=("length_ft", "max")).reset_index()
+    g = r.groupby("airport_ident").agg(runways=("id", "count")).reset_index()
     m = airports[["iata", "ourairports_ident"]].merge(g, left_on="ourairports_ident", right_on="airport_ident")
-    return m[["iata", "runways", "longest_runway_ft"]]
+    return m[["iata", "runways"]]
 
 
 def load_t100() -> pd.DataFrame:

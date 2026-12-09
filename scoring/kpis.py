@@ -64,8 +64,7 @@ cur as (
            sum(departures_performed) filter (where {pf})           as pax_departures_12m,
            -- only rows where the carrier reports both, else completion exceeds 100%
            sum(departures_scheduled) filter (where class = 'F' and departures_scheduled > 0) as sched_f,
-           sum(departures_performed) filter (where class = 'F' and departures_scheduled > 0) as perf_f,
-           sum(freight) / 2000.0                                   as freight_tons_12m
+           sum(departures_performed) filter (where class = 'F' and departures_scheduled > 0) as perf_f
     from t where ym between $start and $end group by 1
 ),
 base as (
@@ -75,17 +74,16 @@ base as (
 ot as (
     select {ot_iata} as iata,
            count(distinct year * 100 + month)       as ontime_months,
-           sum(flights)                             as flights_reported,
            sum(dep_del15) / sum(flights)            as del15_rate,
            sum(cancelled) / sum(flights)            as cancel_rate,
            sum(cancelled_nas) / sum(flights)        as cancel_nas_rate,
            sum(taxi_out_sum) / sum(taxi_out_n)      as avg_taxi_out
     from ontime_monthly where year * 100 + month between $start and $end group by 1
 )
-select a.iata, a.icao, a.name, a.municipality as city, a.state, a.lat, a.lon,
+select a.iata, a.icao, a.name, a.municipality as city, a.state,
        cur.*  exclude (iata),
        base.pax_base,
-       r.runways, r.longest_runway_ft,
+       r.runways,
        ot.* exclude (iata),
        c.pop_2020 as catchment_pop_2020, c.pop_latest as catchment_pop, c.pop_latest_year
 from cur

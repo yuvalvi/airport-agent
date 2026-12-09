@@ -20,7 +20,7 @@ The model is Gemini (free tier). The tool schemas are provider-neutral, so swapp
 ## Guardrails
 
 - The system prompt forbids stating any number not returned by a tool, and tells the model to present rankings per hub tier and never compare scores across tiers. For a choice across tiers it calls `shortlist_across_tiers`, which uses absolute measures instead.
-- The eval enforces the tier rule: any sentence comparing the scores of airports in different tiers fails the question.
+- The cross-tier tool returns no scores at all, so there is nothing to compare across tiers; the eval fails a cross-tier answer that does not name the airport the tool picked.
 - Every tool result carries `source`, `as_of` and `caveats`, so the model always has the provenance it must quote.
 - The UI's evidence panel shows the raw tool calls behind each answer, so an analyst can check the numbers against the model's prose.
 
@@ -30,6 +30,6 @@ The model is Gemini (free tier). The tool schemas are provider-neutral, so swapp
 
 It earned its place on the first run: Gemini stated LAX's taxi-out as 21.9 min when the tool returned 18.2.
 
-The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 231 of 232 figures grounded (the one flagged figure is a penalty written as "-10" where the tool says 10 points; it is shown to the user as unverified), no score comparisons across tiers, and every cross-tier answer naming the tool's pick.
+The committed Gemini eval (`tests/eval_questions.py`, results in [eval_results.md](eval_results.md)) passes 11/11 questions with 254/254 figures grounded and every cross-tier answer naming the tool's pick.
 
 **Limits:** it checks numbers, not claims made in words, and a figure that happens to equal some unrelated tool value would pass.

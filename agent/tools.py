@@ -177,6 +177,38 @@ def _states_for(region: str) -> list[str] | None:
     return None
 
 
+def _scope(s: pd.DataFrame, airports: list[str] | None, region: str | None,
+           hub: str | None = None) -> tuple[list[str], list[str], str | None]:
+    """Which airports a question covers: a list, a region, or the whole US. Returns (codes, caveats, error).
+    Listed airports are kept as given. Otherwise nonhubs (<0.05% of US passengers, a different investment)
+    are left out, unless a tier is asked for or they are all there is."""
+    caveats: list[str] = []
+    if airports:
+        codes, unknown = _resolve(airports)
+        caveats += _renamed(*airports)
+        if unknown:
+            caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
+    elif region:
+        states = _states_for(region)
+        if not states:
+            return [], [], f"Unknown region '{region}'. Known: {', '.join(sorted(REGIONS))}, or a state."
+        codes = s[s.state.isin(states)].iata.tolist()
+        caveats.append(f"'{region}' = {', '.join(states)}.")
+    else:
+        codes = s.iata.tolist()
+    if hub:
+        return s[s.iata.isin(codes) & (s.hub == hub.lower())].iata.tolist(), caveats, None
+    if not airports:
+        hubs = s[s.iata.isin(codes) & (s.hub != "nonhub")].iata.tolist()
+        if not hubs:
+            caveats.append("Only nonhub airports here, so they are included.")
+        elif len(hubs) < len(codes):
+            caveats.append(f"{len(codes) - len(hubs)} nonhub airports left out (under 0.05% of US passengers); "
+                           "ask for nonhubs to include them.")
+            codes = hubs
+    return codes, caveats, None
+
+
 # ---------- tools ----------
 
 def find_airports(query: str) -> dict:
@@ -225,30 +257,9 @@ def rank_airports(airports: list[str] | None = None, region: str | None = None,
         s = _scored(key)
     except ValueError as e:
         return _envelope(None, [], [str(e)])
-    caveats = []
-    if airports:
-        codes, unknown = _resolve(airports)
-        caveats += _renamed(*airports)
-        if unknown:
-            caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
-    elif region:
-        states = _states_for(region)
-        if not states:
-            return _envelope(None, [], [f"Unknown region '{region}'. Known: {', '.join(sorted(REGIONS))}, or a state."])
-        codes = s[s.state.isin(states)].iata.tolist()
-        caveats.append(f"'{region}' = {', '.join(states)}.")
-    else:
-        codes = s.iata.tolist()
-    if hub:
-        codes = s[s.iata.isin(codes) & (s.hub == hub.lower())].iata.tolist()
-    elif not airports:
-        # Nonhubs (<0.05% of US passengers) are a different investment; leave them out unless asked.
-        hubs = s[s.iata.isin(codes) & (s.hub != "nonhub")].iata.tolist()
-        if hubs:
-            if len(hubs) < len(codes):
-                caveats.append(f"{len(codes) - len(hubs)} nonhub airports left out (under 0.05% of US passengers); "
-                               "ask with hub='nonhub' to rank them.")
-            codes = hubs
+    codes, caveats, error = _scope(s, airports, region, hub)
+    if error:
+        return _envelope(None, [], [error])
     sub = rank_subset(s, codes)
     caveats.append("Ranked within FAA hub tiers (large, medium, small, nonhub). Scores are relative to hub-size "
                    "peers, so compare them only within a tier; pax_12m and added_pax_3y show absolute size. "
@@ -281,24 +292,9 @@ def shortlist_across_tiers(airports: list[str] | None = None, region: str | None
     if measure not in CROSS_TIER_MEASURES:
         return _envelope(None, [], [f"Unknown measure '{measure}'. Use one of {sorted(CROSS_TIER_MEASURES)}."])
     s = _scored()
-    caveats: list[str] = []
-    if airports:
-        codes, unknown = _resolve(airports)
-        caveats += _renamed(*airports)
-        if unknown:
-            caveats.append(f"Not scored (unknown or under 10,000 scheduled passengers): {', '.join(unknown)}.")
-    elif region:
-        states = _states_for(region)
-        if not states:
-            return _envelope(None, [], [f"Unknown region '{region}'. Known: {', '.join(sorted(REGIONS))}, or a state."])
-        in_region = s[s.state.isin(states)]
-        hubs = in_region[in_region.hub != "nonhub"]
-        codes = (hubs if len(hubs) else in_region).iata.tolist()  # nonhubs only when they are all there is
-        caveats.append(f"'{region}' = {', '.join(states)}; " + ("nonhubs left out." if len(hubs) else
-                       "it has only nonhub airports, so they are shortlisted."))
-    else:
-        codes = s[s.hub != "nonhub"].iata.tolist()
-        caveats.append("All US large, medium and small hubs; nonhubs left out.")
+    codes, caveats, error = _scope(s, airports, region)
+    if error:
+        return _envelope(None, [], [error])
     sub = rank_subset(s, codes, alternatives=[])
     if not airports:  # listed airports are all candidates; otherwise only each tier's leaders
         sub = sub[sub["rank"] <= max(1, int(per_tier))]
@@ -358,14 +354,9 @@ def compare_airports(airports: list[str]) -> dict:
 def long_haul_share(iata: str, threshold_miles: int = 3000) -> dict:
     """Share of departures that are long-haul (default 3,000+ miles), split passenger vs all incl. cargo."""
     d = _long_haul(default_connection(), iata, int(threshold_miles))
-    alt = _long_haul(default_connection(), iata, 2500 if threshold_miles != 2500 else 3000)
-    d["same_at_other_threshold"] = {
-        "threshold_miles": alt["threshold_miles"],
-        "long_haul_share_all_flights": alt["long_haul_share_all_flights"],
-        "long_haul_share_passenger_flights": alt["long_haul_share_passenger_flights"],
-    }
     caveats = [
-        f"Long-haul defined as a flight segment of {threshold_miles}+ miles (an assumption; no single industry standard).",
+        f"Long-haul defined as a flight segment of {threshold_miles}+ miles (an assumption; no single industry "
+        "standard; ask for another threshold, e.g. 2,500 miles, to see how much it matters).",
         "Counts flight segments departing this airport, domestic and international, all carriers.",
         "'All flights' includes all-cargo freighters; 'passenger flights' are passenger-configured aircraft only.",
         *_renamed(iata),

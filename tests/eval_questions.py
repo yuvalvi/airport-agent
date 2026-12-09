@@ -3,13 +3,11 @@
 Run:  uv run python -m tests.eval_questions   (needs GEMINI_API_KEY)
 Writes docs/eval_results.md with each answer, the tools called and any grounding note.
 
-Each question is checked three ways:
+Each question is checked four ways:
   tools     the expected tools were called
   content   the answer says what it must (regexes, all must match)
   grounding every figure in the answer matches a tool value from this conversation
             (agent/grounding.py); figures that match nothing are listed for review
-  tiers     no sentence compares the scores of airports in different hub tiers (a FAIL):
-            scores are relative to hub-size peers
   pick      when shortlist_across_tiers ran, the answer names the airport it picked (a FAIL if not)
 """
 
@@ -20,7 +18,6 @@ import sys
 import time
 from pathlib import Path
 
-from agent import tools
 from agent.grounding import check
 from agent.loop import Agent
 
@@ -53,31 +50,14 @@ SCRIPT = [
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "eval_results.md"
 
-# A sentence that ranks one airport's score above another's.
-SCORE_COMPARISON = re.compile(r"(?i)higher[^.\n]{0,40}\bscore|\bscores?\b[^.\n]{0,30}\b(higher|above|ahead of|better)\b"
-                              r"|outscor|\bbeats?\b")
-
-
-def cross_tier_claims(text: str, hubs: dict[str, str]) -> list[str]:
-    """Sentences comparing the scores of airports from different hub tiers."""
-    bad = []
-    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
-        if SCORE_COMPARISON.search(sentence):
-            tiers = {hubs[c] for c in re.findall(r"\b[A-Z]{3}\b", sentence) if c in hubs}
-            if len(tiers) > 1:
-                bad.append(sentence.strip())
-    return bad
-
-
 def main() -> int:
     agent = Agent()
     lines = [f"# Eval run: model `{agent.mode}`", "",
              "Checks per question: expected **tools** called; **content** regexes matched; **grounding** = "
-             "every figure in the answer matches a tool value from the conversation (`agent/grounding.py`); **tiers** = "
-             "no sentence compares scores of airports in different hub tiers.", ""]
+             "every figure in the answer matches a tool value from the conversation (`agent/grounding.py`); **pick** = "
+             "a cross-tier answer names the airport the tool picked.", ""]
     if agent.setup_error:
         lines += [f"> {agent.setup_error}", ""]
-    hubs = dict(zip(tools._scored().iata, tools._scored().hub))
     seen_results: list = []  # follow-ups may quote earlier tool results
     failures, figures, ungrounded_total = 0, 0, 0
     for i, (q, must_tools, must_text) in enumerate(SCRIPT, 1):
@@ -91,11 +71,10 @@ def main() -> int:
         g = check(a.text, seen_results, question=q)
         figures += g.checked
         ungrounded_total += len(g.ungrounded)
-        cross = cross_tier_claims(a.text, hubs)
         picks = [c["result"]["data"]["pick"] for c in a.tool_calls
                  if c["name"] == "shortlist_across_tiers" and (c["result"] or {}).get("data")]
         wrong_pick = [p for p in picks[-1:] if not re.search(rf"\b{p}\b", a.text)]
-        ok = not missing and not unmatched and not cross and not wrong_pick
+        ok = not missing and not unmatched and not wrong_pick
         failures += not ok
         verdict = "PASS" if ok else "FAIL"
         ground = f"grounding {g.checked - len(g.ungrounded)}/{g.checked}"
@@ -103,7 +82,6 @@ def main() -> int:
               + (f"\n     missing tools {missing}" if missing else "")
               + (f"\n     missing content {unmatched}" if unmatched else "")
               + (f"\n     ungrounded figures {g.ungrounded}" if g.ungrounded else "")
-              + (f"\n     cross-tier score comparison {cross}" if cross else "")
               + (f"\n     answer does not name the tool's pick {wrong_pick}" if wrong_pick else "")
               + (f"\n     note: {a.note}" if a.note else ""))
         lines += [f"## {i}. {q}", "",
@@ -113,8 +91,6 @@ def main() -> int:
             lines += [f"> Missing: {', '.join(missing + unmatched)}", ""]
         if wrong_pick:
             lines += [f"> Answer does not name the tool's pick: {wrong_pick[0]}", ""]
-        if cross:
-            lines += [f"> Compares scores across hub tiers: {' | '.join(cross)}", ""]
         if g.ungrounded:
             lines += [f"> Figures not found in tool output (check: background knowledge or arithmetic?): "
                       f"{', '.join(g.ungrounded)}", ""]

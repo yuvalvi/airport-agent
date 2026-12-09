@@ -60,5 +60,5 @@ Palm Beach International changed its code from PBI to DJT during the data window
 
 ## Supporting metrics (asked about, not scored)
 
-- **Long-haul share:** the share of departures on segments of 3,000+ miles, reported for all flights and for passenger flights separately, with 2,500 miles as a check. Anchorage shows why both are needed: about 29% of all its departures are long-haul but under 3% of passenger flights, because ANC is a major cargo hub.
+- **Long-haul share:** the share of departures on segments of 3,000+ miles, reported for all flights and for passenger flights separately. The threshold is an argument, so the agent can rerun it at 2,500 miles when asked. Anchorage shows why both are needed: about 29% of all its departures are long-haul but under 3% of passenger flights, because ANC is a major cargo hub.
 - **Unmet demand:** not directly observable, so the agent reports proxies: load factor vs peers, fullest routes, delay and cancellation rates, ops per runway, growth, and a *seat gap* (extra seats needed to bring load factor to 80%). It labels these as proxies and keeps background explanations (e.g. runway layout, fog) separate from computed facts.
